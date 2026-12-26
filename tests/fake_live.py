@@ -48,6 +48,8 @@ class FakeSession:
             return
         if text.startswith("[SISTEMA]"):
             self.talk("Molto bene, signore. Ne prendo atto.", 2)
+        elif "pannelli" in text:
+            self.call("panel", {"action": "show", "name": "meteo", "about": "Bologna"})
         elif "spegni" in text:
             self.call("power", {"action": "shutdown"})
         elif "stato" in text:

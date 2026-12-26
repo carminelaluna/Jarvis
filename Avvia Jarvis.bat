@@ -8,7 +8,7 @@ if not exist .venv\Scripts\pythonw.exe (
 )
 fc /b requirements.txt .venv\requirements.txt >nul 2>&1 || (
   echo Aggiorno le librerie, qualche minuto...
-  .venv\Scripts\python -m pip install -q -r requirements.txt && copy /y requirements.txt .venv >nul || echo Aggiornamento non riuscito: ChatGPT e Claude potrebbero non funzionare.
+  .venv\Scripts\python -m pip install -q -r requirements.txt && copy /y requirements.txt .venv >nul || echo Aggiornamento non riuscito: ChatGPT, Claude o il browser potrebbero non funzionare.
 )
 if not exist models\vosk-model-small-it-0.22 .venv\Scripts\python -m jarvis.wake || echo Attivazione a voce non scaricata: il resto funziona lo stesso.
 start "" .venv\Scripts\pythonw.exe -m jarvis

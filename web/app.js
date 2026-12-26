@@ -1,5 +1,6 @@
 import { createOrb } from './orb.js';
 import { instruments, showWeather } from './instruments.js';
+import { createPanels } from './panels.js';
 
 const $ = (s) => document.querySelector(s);
 const token = new URLSearchParams(location.search).get('t') || sessionStorage.getItem('t') || '';
@@ -154,7 +155,10 @@ function tone(notes, loud) {
 // ---------- Collegamento
 
 const send = (msg) => { if (ws?.readyState === 1) ws.send(JSON.stringify(msg)); };
+const panels = createPanels((msg) => send(msg));
 const on = {
+  panel(m) { panels.panel(m); },
+  panel_closed(m) { panels.closed(m.name); },
   settings(m) { useSettings(m); if (!hasKey) openSettings(); },
   status(m) {
     server = m.value; if (server !== 'ready') thinking = false;
@@ -184,6 +188,7 @@ const on = {
   hotkey() { toggleMic(); },
   telemetry(m) {
     instruments(m);
+    $('#theme').setAttribute('aria-checked', m.theme);
     for (const k of ['cpu', 'ram', 'battery']) {
       const li = $(`[data-gauge=${k}]`);
       li.hidden = m[k] === null;
@@ -196,7 +201,7 @@ const on = {
 function connect() {
   ws = new WebSocket(`ws://${location.host}/ws?t=${encodeURIComponent(token)}`);
   ws.binaryType = 'arraybuffer';
-  ws.onopen = () => { retry = 500; $('#confirms').replaceChildren(); server = 'asleep'; render(); };
+  ws.onopen = () => { retry = 500; $('#confirms').replaceChildren(); panels.reset(); server = 'asleep'; render(); };
   ws.onmessage = ({ data }) => {
     if (data instanceof ArrayBuffer) return play(data);
     const msg = JSON.parse(data);
@@ -247,6 +252,7 @@ function openSettings(problem = '') {
   if (saved && !$('#settings').open) { useSettings(saved); $('#settings').showModal(); }
   if (!hasKey) $('#key').focus();
 }
+$('#theme').onclick = () => send({ type: 'use', tool: 'theme', args: { action: $('#theme').getAttribute('aria-checked') === 'true' ? 'windows_off' : 'windows_on' } });
 $('#open-settings').onclick = () => openSettings();
 $('#close-settings').onclick = () => $('#settings').close();
 $('#settings-form').onsubmit = async (e) => {

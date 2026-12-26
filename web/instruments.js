@@ -81,10 +81,12 @@ const ICONS = [
 ];
 const RAIN = `${CLOUD}<path class="cool" d="M17 38l-2 5M25 38l-2 5M33 38l-2 5"/>`;
 
+export const weatherIcon = (code) => (ICONS.find(([codes]) => codes.includes(code)) || [0, RAIN])[1];
+
 export function showWeather(m) {
   $('#sky').hidden = !m.city;
   if (!m.city) return;
-  $('#sky svg').innerHTML = m.error ? '' : (ICONS.find(([codes]) => codes.includes(m.code)) || [0, RAIN])[1];
+  $('#sky svg').innerHTML = m.error ? '' : weatherIcon(m.code);
   $('#sky-temp').textContent = m.error ? '' : `${Math.round(m.temp)}°`;
   $('#sky-text').textContent = m.error ? 'Meteo non disponibile' : m.text;
   $('#sky-more').textContent = m.error ? m.city : `${m.city}, ${Math.round(m.min)}°/${Math.round(m.max)}°`;

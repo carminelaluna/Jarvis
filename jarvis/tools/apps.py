@@ -12,6 +12,7 @@ from ctypes import wintypes
 from urllib.parse import quote_plus, urlsplit
 
 from ..registry import ToolError, tool
+from .theme import dress
 from .win import powershell
 
 user32 = ctypes.windll.user32
@@ -74,18 +75,22 @@ def open_app(ctx, name):
     if not found:
         raise ToolError(f"Non trovo un'app chiamata «{name}» fra quelle installate.")
     app_id = apps[found[0]]
+    before = set(top_windows())
     # Alcune voci del menu Start sono collegamenti a siti: anche quelle passano da qui.
     os.startfile(app_id if app_id.startswith(("http://", "https://")) else f"shell:AppsFolder\\{app_id}")
+    dress(before)
     others = f" Altre possibili: {', '.join(found[1:4])}." if len(found) > 1 else ""
     return f"Avvio richiesto per {found[0]}.{others}"
 
 
-@tool("open_website", "Apri sito", "Apre un sito nel browser, oppure cerca qualcosa su un sito. "
-      "Per avere tu un'informazione usa invece la ricerca Google integrata.",
+@tool("open_website", "Apri sito", "Apre un sito nel browser di Jarvis, oppure cerca qualcosa su un sito. "
+      "Per avere tu un'informazione usa invece la ricerca sul web integrata.",
       {"url": {"type": "string", "description": "Indirizzo http/https da aprire"},
        "site": {"type": "string", "enum": list(SITES), "description": "Sito su cui cercare"},
-       "query": {"type": "string", "description": "Cosa cercare su site"}})
-def open_website(ctx, url="", site="", query=""):
+       "query": {"type": "string", "description": "Cosa cercare su site"},
+       "outside": {"type": "boolean", "description": "true = nel browser predefinito della persona, solo se lo chiede"}},
+      timeout=40)
+def open_website(ctx, url="", site="", query="", outside=False):
     if query:
         url = SITES[site or "google"] + quote_plus(query)
     elif site and not url:
@@ -100,12 +105,17 @@ def open_website(ctx, url="", site="", query=""):
         valid = False
     if not valid:
         raise ToolError("Serve un indirizzo web http o https.")
+    if ctx.browser and not outside:
+        return ctx.browser.open(url)
+    before = set(top_windows())
     os.startfile(url)
+    dress(before)
     return f"Aperto {parts.hostname}" + (f" con la ricerca «{query}»" if query else "")
 
 
-def open_windows() -> dict[str, int]:
-    found: dict[str, int] = {}
+def top_windows() -> dict[int, str]:
+    """Tutte le finestre visibili con un titolo."""
+    found: dict[int, str] = {}
 
     @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
     def visit(hwnd, _):
@@ -117,10 +127,17 @@ def open_windows() -> dict[str, int]:
                 cloaked = ctypes.c_int()
                 ctypes.windll.dwmapi.DwmGetWindowAttribute(wintypes.HWND(hwnd), 14, ctypes.byref(cloaked), 4)
                 if not cloaked.value and buf.value != "Program Manager":
-                    found.setdefault(buf.value, hwnd)
+                    found[hwnd] = buf.value
         return True
 
     user32.EnumWindows(visit, 0)
+    return found
+
+
+def open_windows() -> dict[str, int]:
+    found: dict[str, int] = {}
+    for hwnd, title in top_windows().items():
+        found.setdefault(title, hwnd)
     return found
 
 

@@ -9,6 +9,8 @@ from datetime import datetime
 from pathlib import Path
 
 from ..registry import ToolError, tool
+from .apps import top_windows
+from .theme import dress
 
 _FOLDERS = {"desktop": "Desktop", "documenti": "Personal", "download": "{374DE290-123F-4565-9164-39C4925E467B}",
             "immagini": "My Pictures", "musica": "My Music", "video": "My Video"}
@@ -51,6 +53,18 @@ def _protect_root(path: Path) -> None:
        "folder": {"type": "string", "description": "desktop, documenti, download, immagini, musica, video o una sottocartella"}},
       timeout=25)
 def find_files(ctx, query="", folder=""):
+    hits, partial = search(query, folder)
+    if ctx.panels and "file" in ctx.panels.open and not folder:
+        ctx.panels.show("file", query, ctx.panels.open["file"]["big"])
+    if not hits:
+        return "Nessun file trovato."
+    note = " (ricerca interrotta: troppi file, indica una cartella)" if partial else ""
+    return f"{len(hits)} risultati{note}, dal più recente:\n" + "\n".join(
+        f"{datetime.fromtimestamp(t):%d/%m/%Y %H:%M}  {p}" for t, p in hits[:15])
+
+
+def search(query: str = "", folder: str = "") -> tuple[list[tuple[float, str]], bool]:
+    """File e cartelle dal più recente, e se la ricerca si è fermata prima della fine."""
     roots = [locate(folder)] if folder else list(folders().values())
     words = query.lower().split()
     hits: list[tuple[float, str]] = []
@@ -68,12 +82,8 @@ def find_files(ctx, query="", folder=""):
                         continue
             if seen > 200_000:
                 break
-    if not hits:
-        return "Nessun file trovato."
     hits.sort(reverse=True)
-    note = " (ricerca interrotta: troppi file, indica una cartella)" if seen > 200_000 else ""
-    return f"{len(hits)} risultati{note}, dal più recente:\n" + "\n".join(
-        f"{datetime.fromtimestamp(t):%d/%m/%Y %H:%M}  {p}" for t, p in hits[:15])
+    return hits, seen > 200_000
 
 
 def confirm_open(ctx, path):
@@ -87,7 +97,9 @@ def confirm_open(ctx, path):
       {"path": {"type": "string"}}, ["path"], confirm=confirm_open)
 def open_file(ctx, path):
     p = locate(path)
+    before = set(top_windows())
     os.startfile(p)
+    dress(before)
     return f"Aperto {p.name}"
 
 

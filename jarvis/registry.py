@@ -30,6 +30,9 @@ class Context:
     memory: Any
     reminders: Any
     standby: Callable[[], None] = lambda: None
+    notes: Any = None
+    panels: Any = None
+    browser: Any = None
     undo: list[tuple[str, Callable[[], None]]] = field(default_factory=list)
 
 

@@ -16,9 +16,12 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from . import tools  # noqa: F401
 from .brain import Brain
 from .config import DATA, PORT, WEB, Config
+from .panels import PANELS, Panels, player
 from .providers import PROVIDERS
 from .registry import Context, Runner, ToolError
 from .store import JsonList
+from .tools import theme
+from .tools.browser import Browser
 from .tools.daily import due, weather_panel
 from .tools.system import telemetry
 from .wake import WakeListener
@@ -26,7 +29,9 @@ from .wake import WakeListener
 log = logging.getLogger("jarvis.server")
 FILES = {"": "index.html", "style.css": "style.css", "app.js": "app.js", "orb.js": "orb.js",
          "mic-worklet.js": "mic-worklet.js", "icon.svg": "icon.svg",
-         "instruments.js": "instruments.js"}
+         "instruments.js": "instruments.js", "panels.js": "panels.js"}
+# Quello che i pulsanti dei pannelli possono chiedere. Le conferme valgono come per la voce.
+BUTTONS = {"notes", "reminder", "windows", "media", "volume", "open_file", "open_website", "theme"}
 
 
 class Hub:
@@ -41,6 +46,10 @@ class Hub:
     def emit(self, event: dict) -> None:
         if event["type"] in ("status", "mic", "wake_word", "weather"):
             self.state[event["type"]] = event
+        elif event["type"] == "panel":
+            self.state["panel:" + event["name"]] = event
+        elif event["type"] == "panel_closed":
+            self.state.pop("panel:" + event["name"], None)
         elif event["type"] == "confirm":
             self.confirms[event["id"]] = event
         elif event["type"] == "confirm_closed":
@@ -60,7 +69,9 @@ def create_app(config: Config | None = None, token: str | None = None, port: int
     origins = {f"http://{h}" for h in hosts}
     hub = Hub()
     memory, reminders = JsonList(data / "memory.json"), JsonList(data / "reminders.json")
-    ctx = Context(config, memory, reminders)
+    ctx = Context(config, memory, reminders, notes=JsonList(data / "notes.json"), browser=Browser(data / "browser"))
+    # Gli strumenti lavorano in altri fili: gli eventi tornano nel ciclo principale.
+    panels = ctx.panels = Panels(ctx, lambda event: hub.loop.call_soon_threadsafe(hub.emit, event))
     runner = Runner(ctx, hub.emit, lambda text: brain.say(text))
     brain = Brain(config, runner, memory, hub.emit, hub._put, connect)
 
@@ -101,7 +112,7 @@ def create_app(config: Config | None = None, token: str | None = None, port: int
                         brain.say(f"[SISTEMA] È l'ora di questo promemoria ({item['at']}), avvisa la persona: {item['text']}")
                 if hub.clients:
                     coming = min(reminders.all(), key=lambda r: r["at"], default=None)
-                    hub.emit({"type": "telemetry", **telemetry(), "reminder": coming})
+                    hub.emit({"type": "telemetry", **telemetry(), "reminder": coming, "theme": theme.BACKUP.exists()})
                     empty_since, opened = time.monotonic(), True
                 elif on_empty and time.monotonic() - empty_since > (6 if opened else 90):
                     on_empty()
@@ -135,8 +146,10 @@ def create_app(config: Config | None = None, token: str | None = None, port: int
         loop = hub.loop = asyncio.get_running_loop()
         set_wake(config["JARVIS_WAKE"] == "1")
         ctx.standby = lambda: loop.call_soon_threadsafe(brain.set_mic, False)
-        jobs = [asyncio.create_task(brain.run()), asyncio.create_task(clock()), asyncio.create_task(sky())]
+        jobs = [asyncio.create_task(brain.run()), asyncio.create_task(clock()), asyncio.create_task(sky()),
+                asyncio.create_task(panels.run(lambda: bool(hub.clients)))]
         yield
+        player.stop()
         for job in jobs:
             job.cancel()
         await asyncio.gather(*jobs, return_exceptions=True)
@@ -151,7 +164,8 @@ def create_app(config: Config | None = None, token: str | None = None, port: int
             return Response(status_code=403)
         response = await call_next(request)
         response.headers["Content-Security-Policy"] = (
-            f"default-src 'self'; connect-src 'self' ws://127.0.0.1:{port}; frame-ancestors 'none'; base-uri 'none'")
+            f"default-src 'self'; connect-src 'self' ws://127.0.0.1:{port}; "
+            f"frame-src https://www.openstreetmap.org; frame-ancestors 'none'; base-uri 'none'")
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Cache-Control"] = "no-store"
@@ -235,6 +249,17 @@ def create_app(config: Config | None = None, token: str | None = None, port: int
 
     background: set[asyncio.Task] = set()
 
+    def later(work) -> None:
+        task = asyncio.ensure_future(work)
+        background.add(task)
+        task.add_done_callback(background.discard)
+
+    def show_panel(name: str, about: str, big: bool) -> None:
+        try:
+            panels.show(name, about, big)
+        except ToolError:
+            pass    # il motivo è già scritto nel pannello
+
     async def command(msg: dict) -> None:
         kind = msg.get("type")
         if kind == "mic":
@@ -251,8 +276,13 @@ def create_app(config: Config | None = None, token: str | None = None, port: int
             brain.say(str(msg["text"]).strip()[:4000])
         elif kind == "confirm":
             # In un compito a parte: un comando lungo non deve bloccare il microfono.
-            task = asyncio.create_task(runner.resolve(str(msg.get("id")), msg.get("ok") is True))
-            background.add(task)
-            task.add_done_callback(background.discard)
+            later(runner.resolve(str(msg.get("id")), msg.get("ok") is True))
+        elif kind == "panel" and msg.get("name") in PANELS:
+            if msg.get("on") is True:
+                later(asyncio.to_thread(show_panel, msg["name"], str(msg.get("about", ""))[:200], msg.get("big") is True))
+            else:
+                panels.close(msg["name"])
+        elif kind == "use" and msg.get("tool") in BUTTONS and isinstance(msg.get("args"), dict):
+            later(runner.call(msg["tool"], msg["args"]))
 
     return app

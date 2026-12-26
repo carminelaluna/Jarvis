@@ -44,9 +44,18 @@ class JsonList:
                     return item
             return None
 
+    def update(self, item_id: int, **changes) -> dict | None:
+        with self.lock:
+            for item in self.items:
+                if item["id"] == item_id:
+                    item.update(changes)
+                    self._save()
+                    return dict(item)
+            return None
+
     def all(self) -> list[dict]:
         with self.lock:
-            return list(self.items)
+            return [dict(i) for i in self.items]
 
     def _save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)

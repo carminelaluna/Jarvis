@@ -36,12 +36,34 @@ Con Claude, Jarvis parla italiano, inglese, spagnolo, francese e portoghese.
 
 | | Strumenti |
 |---|---|
-| Computer | app, siti, finestre, musica, volume, luminosità, stato, blocco e spegnimento, comandi PowerShell |
+| Pannelli | promemoria, note, meteo della settimana, notizie, mappa, musica, file, finestre, programmi, dischi |
+| Browser | apre, cerca, legge, scorre, segue collegamenti, gestisce le schede |
+| Computer | app, finestre, tema, musica, volume, luminosità, stato, blocco e spegnimento, comandi PowerShell |
 | File | cerca, apre, copia, sposta, rinomina, Cestino, annulla. Solo in Desktop, Documenti, Download, Immagini, Musica, Video |
 | Giornata | ora, meteo, timer e promemoria, briefing, memoria, ricerca sul web |
 | Schermo | lo guarda quando glielo chiedi |
 
-**Chiedono sempre un clic su «Conferma»**: Cestino, chiusura di finestre, sospensione, spegnimento, riavvio, comandi PowerShell, apertura di file che possono eseguire programmi. Il modello non può confermare da solo e la voce non basta.
+**Chiedono sempre un clic su «Conferma»**: Cestino, chiusura di finestre, sospensione, spegnimento, riavvio, comandi PowerShell, apertura di file che possono eseguire programmi, scrivere o premere pulsanti in una pagina web. Il modello non può confermare da solo e la voce non basta.
+
+## Pannelli
+
+![Quattro pannelli aperti: note, meteo, notizie e musica](docs/pannelli.png)
+
+Si aprono a voce, scrivendo o dai nomi in alto: «mostra le note», «fammi vedere la mappa di Roma», «ingrandisci le notizie», «chiudi tutti i pannelli». Le notizie arrivano da ANSA, o dalla BBC se le chiedi in inglese.
+
+## Il browser
+
+![Il browser di Jarvis con la pagina iniziale](docs/browser.png)
+
+Si apre con «apri ansa.it» o «cerca una ricetta». Poi: «leggimi la pagina», «vai giù», «apri il secondo collegamento», «torna indietro», «chiudi la scheda». Usa il motore di Edge, con accessi separati. I siti compaiono scuri solo se offrono una versione scura.
+
+Password, carte e pagamenti li fai sempre tu, a mano: Jarvis rifiuta i campi e i pulsanti che riconosce come tali. Per usare il browser di sempre, di' «aprilo nel mio browser».
+
+## Il tema nelle altre app
+
+- Le finestre che Jarvis apre prendono bordo turchese e barra blu notte. Serve Windows 11. Le app che si disegnano la barra da sole mostrano solo il bordo.
+- «Colori di Jarvis in tutto Windows», nelle Impostazioni, attiva modo scuro e turchese per tutto il sistema. Spegnendolo tornano i colori di prima.
+- L'interno delle app di altri non si può ridisegnare: decide ogni app se seguire i colori di Windows.
 
 ## Leggere lo schermo
 
@@ -58,7 +80,8 @@ Il cerchio al centro si gonfia con la voce. I blocchetti attorno sono dati veri:
 
 - In attesa della parola «Jarvis» il microfono è aperto, ma l'audio resta sul computer e non viene salvato.
 - Al servizio scelto vanno: la voce durante una conversazione, più 1,6 secondi prima della parola «Jarvis» (con Claude solo il testo di ciò che dici), i ricordi salvati, i risultati degli strumenti, lo schermo solo su richiesta.
-- La città scelta va a [Open-Meteo](https://open-meteo.com/) per il meteo.
+- La città scelta va a [Open-Meteo](https://open-meteo.com/) per il meteo. I luoghi cercati sulla mappa vanno a [OpenStreetMap](https://www.openstreetmap.org/), solo quando apri quel pannello.
+- Il testo di una pagina va al servizio scelto quando chiedi a Jarvis di leggerla o di agire al suo interno. Anche i dati dei pannelli aperti a voce o scrivendo. Cronologia e accessi del browser restano in `data/browser`.
 - Cambiando servizio, la conversazione in corso non passa a quello nuovo. I ricordi salvati sì.
 - Anthropic conserva per 30 giorni le richieste a Claude Opus 5.6. Se un suo filtro rifiuta una richiesta, può rispondere un altro modello Claude.
 - Chiavi in `.env`, ricordi, promemoria e log in `data/`: solo su questo computer, esclusi da git, non cifrati.
@@ -78,7 +101,7 @@ Il cerchio al centro si gonfia con la voce. I blocchetti attorno sono dati veri:
 .venv\Scripts\python -m pytest -q
 ```
 
-`jarvis/brain.py` tiene la conversazione, `gemini.py`, `chatgpt.py` e `claude.py` i collegamenti, `speech.py` ascolto e voce locali, `wake.py` la parola di attivazione, `registry.py` il cancello delle conferme, `tools/` gli strumenti, `web/` la finestra.
+`jarvis/brain.py` tiene la conversazione, `gemini.py`, `chatgpt.py` e `claude.py` i collegamenti, `speech.py` ascolto e voce locali, `wake.py` la parola di attivazione, `panels.py` i pannelli, `window.py` il browser, `registry.py` il cancello delle conferme, `tools/` gli strumenti, `web/` la finestra.
 I test usano servizi finti: non consumano le chiavi. Se qualcosa non va, guarda `data/jarvis.log`.
 
 ## Licenza

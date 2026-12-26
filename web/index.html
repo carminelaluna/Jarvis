@@ -10,6 +10,7 @@
 <body>
 <header>
   <h1 class="hidden">Jarvis</h1>
+  <nav id="panels-menu" aria-label="Pannelli"></nav>
   <div class="row">
     <button id="wake" class="quiet" type="button" role="switch" aria-checked="false">Si attiva con «Jarvis»</button>
     <button id="open-settings" class="quiet" type="button">Impostazioni</button>
@@ -33,6 +34,7 @@
 
   <section class="stage" aria-label="Jarvis">
     <canvas id="orb" aria-hidden="true"></canvas>
+    <div id="deck" hidden></div>
     <ul class="gauges" aria-label="Stato del computer">
       <li data-gauge="cpu">Processore <b>–</b></li>
       <li data-gauge="ram">Memoria <b>–</b></li>
@@ -72,6 +74,8 @@
     <input id="city" placeholder="Per il meteo, es. Bologna">
     <div id="voice-row"><label for="voice">Voce</label><select id="voice"></select></div>
     <p class="hint" id="privacy-hint"></p>
+    <button id="theme" class="quiet" type="button" role="switch" aria-checked="false">Colori di Jarvis in tutto Windows</button>
+    <p class="hint">Modo scuro e turchese anche nelle altre app che li seguono. Spegnendolo tornano i colori di prima.</p>
     <p id="settings-error" role="alert"></p>
     <div class="row"><button type="button" class="quiet" id="close-settings">Chiudi</button><button type="submit">Salva</button></div>
   </form>

@@ -1,0 +1,22 @@
+<!doctype html><html lang="it"><meta charset="utf-8"><title>Nuova scheda</title>
+<style>
+  :root { color-scheme: dark; }
+  html, body { height: 100%; margin: 0; }
+  body { display: grid; place-content: center; justify-items: center; gap: 40px; font: 400 17px/1.5 Bahnschrift, "Segoe UI", sans-serif; color: #dcedf5;
+    background: radial-gradient(ellipse 75% 80% at 50% 44%, #17395a, #122c45 38%, #0c1b2b 72%, #08111b); }
+  svg { width: min(46vh, 340px); fill: none; stroke: #68a8be; }
+  g { transform-origin: 100px 100px; animation: turn 60s linear infinite; } g.back { animation-duration: 90s; animation-direction: reverse; }
+  @keyframes turn { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { g { animation: none; } }
+  text { fill: #acd4e8; stroke: none; font: 600 15px Bahnschrift, "Segoe UI", sans-serif; text-anchor: middle; }
+  input { box-sizing: border-box; width: min(560px, 80vw); height: 52px; padding: 0 20px; font: inherit; color: inherit; background: #0b1826cc; border: 1px solid #55809a; border-radius: 8px; }
+  input:focus { outline: 2px solid #5ce8e4; } ::placeholder { color: #96b4c6; }
+</style>
+<svg viewBox="0 0 200 200" aria-hidden="true">
+  <g><circle cx="100" cy="100" r="95" stroke-width=".5" opacity=".6"/><path d="M170 36A95 95 0 0 1 82 193" stroke-width="3"/><path d="M87 6a95 95 0 0 1 19-1M27 39a95 95 0 0 1 11-11" stroke-width="4"/></g>
+  <g class="back"><circle cx="100" cy="100" r="74" stroke-width="2.5" opacity=".25"/><path d="M92 27a73 73 0 0 1 32 4M40 143a73 73 0 0 0 26 22" stroke-width="5" opacity=".6"/></g>
+  <circle cx="100" cy="100" r="54" stroke="#5ce8e4" stroke-width="6" stroke-dasharray="3 2.65" opacity=".75"/>
+  <circle cx="100" cy="100" r="40" stroke="#5ce8e4" stroke-width="3.5"/><text x="100" y="105">J.A.R.V.I.S</text>
+</svg>
+<form action="https://www.google.com/search"><input name="q" aria-label="Cerca su Google" placeholder="Cerca su Google" autofocus autocomplete="off"></form>
+</html>
