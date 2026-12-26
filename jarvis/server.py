@@ -20,7 +20,8 @@ from .clips import Clips
 from .config import DATA, PORT, WEB, Config
 from .dictation import Dictation
 from .duck import Duck
-from .panels import PANELS, Panels, player
+from .masks import Masks, restart_spotify
+from .panels import PANELS, Panels, Player, player
 from .providers import PROVIDERS
 from .registry import Context, Runner, ToolError
 from .store import JsonList
@@ -35,7 +36,7 @@ from .wake import WakeListener
 log = logging.getLogger("jarvis.server")
 FILES = {"": "index.html", "style.css": "style.css", "app.js": "app.js", "orb.js": "orb.js",
          "mic-worklet.js": "mic-worklet.js", "icon.svg": "icon.svg",
-         "instruments.js": "instruments.js", "panels.js": "panels.js", "menu.js": "menu.js"}
+         "instruments.js": "instruments.js", "panels.js": "panels.js", "menu.js": "menu.js", "mask.js": "mask.js"}
 # Quello che i pulsanti dei pannelli possono chiedere. Le conferme valgono come per la voce.
 BUTTONS = {"notes", "reminder", "windows", "media", "volume", "open_file", "open_website", "theme", "browser", "routine", "preference", "watch", "dictation", "clipboard", "personality"}
 
@@ -77,6 +78,7 @@ def create_app(config: Config | None = None, token: str | None = None, port: int
     memory, reminders = JsonList(data / "memory.json"), JsonList(data / "reminders.json")
     ctx = Context(config, memory, reminders, notes=JsonList(data / "notes.json"), browser=Browser(data / "browser"),
                   routines=JsonList(data / "routines.json"))
+    ctx.masks = Masks(Player("Spotify"))
     # Gli strumenti lavorano in altri fili: gli eventi tornano nel ciclo principale.
     panels = ctx.panels = Panels(ctx, lambda event: hub.loop.call_soon_threadsafe(hub.emit, event))
     runner = Runner(ctx, hub.emit, lambda text: brain.say(text))
@@ -253,6 +255,7 @@ def create_app(config: Config | None = None, token: str | None = None, port: int
         ctx.clips.set(False)
         await asyncio.to_thread(ducker.set, False)
         player.stop()
+        await asyncio.to_thread(ctx.masks.release)
         for job in jobs:
             job.cancel()
         await asyncio.gather(*jobs, return_exceptions=True)
@@ -268,7 +271,7 @@ def create_app(config: Config | None = None, token: str | None = None, port: int
             return Response(status_code=403)
         response = await call_next(request)
         response.headers["Content-Security-Policy"] = (
-            f"default-src 'self'; connect-src 'self' ws://127.0.0.1:{port}; "
+            f"default-src 'self'; img-src 'self' data:; connect-src 'self' ws://127.0.0.1:{port}; "
             f"frame-src https://www.openstreetmap.org; frame-ancestors 'none'; base-uri 'none'")
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["X-Content-Type-Options"] = "nosniff"
@@ -367,6 +370,35 @@ def create_app(config: Config | None = None, token: str | None = None, port: int
         except ToolError:
             pass    # il motivo è già scritto nel pannello
 
+    def touch(msg: dict) -> None:
+        """La persona usa la maschera con le sue mani: qui non servono conferme, e il modello da qui non passa."""
+        masks, do, text = ctx.masks, msg.get("do"), str(msg.get("text", ""))[:20000]
+        try:
+            node = masks.nodes.get(str(msg.get("id")))
+            if do == "search":
+                masks.search(text)
+            elif do == "real":
+                masks.show_real()
+                return panels.close("app")
+            elif do == "restart" and masks.kind == "spotify":
+                app, hwnd = masks.app, masks.hwnd
+                hub.loop.call_soon_threadsafe(hub.emit, {"type": "alert", "text": "Riavvio Spotify, un momento."})
+                restart_spotify(hwnd)
+                masks.open(app, tools.masks.await_window(app, set(), spotify=True))
+            elif node is None:
+                raise ToolError("L'app è cambiata nel frattempo: riprova.")
+            elif do == "write":
+                if node.kind == "document" and msg.get("was") != node.shown:
+                    raise ToolError("Il testo nell'app nel frattempo è cambiato: non ho scritto niente.")
+                masks.write(node, text)
+                masks.settle()
+            elif do == "press":
+                masks.press(node)
+                masks.settle()
+            panels.load("app")
+        except ToolError as e:
+            hub.loop.call_soon_threadsafe(hub.emit, {"type": "error", "text": str(e)})
+
     async def command(msg: dict) -> None:
         kind = msg.get("type")
         if kind == "mic":
@@ -390,6 +422,8 @@ def create_app(config: Config | None = None, token: str | None = None, port: int
                 later(asyncio.to_thread(show_panel, msg["name"], str(msg.get("about", ""))[:200], msg.get("big") is True))
             else:
                 panels.close(msg["name"])
+        elif kind == "mask":
+            later(asyncio.to_thread(touch, msg))
         elif kind == "use" and msg.get("tool") in BUTTONS and isinstance(msg.get("args"), dict):
             later(runner.call(msg["tool"], msg["args"]))
 

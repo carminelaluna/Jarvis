@@ -278,6 +278,7 @@ const ABOUT = {
 function useSettings(m) { saved = m; hasKey = m.has_key; $('#city').value = m.city; $('#provider').value = m.provider; showProvider(); showPrefs(); }
 const PREFS = [['alerts', 'Avvisi spontanei e buongiorno'], ['duck', 'Abbassa musica e video mentre parliamo'], ['frames', 'Cornice turchese su tutte le finestre'],
   ['diary', 'Ricorda le conversazioni passate', 'Restano su questo computer. All’inizio di una nuova conversazione le ultime vanno al cervello che usi. Spegnendolo si cancellano.'],
+  ['masks', 'Apri le app nella maschera di Jarvis', 'La finestra vera resta ridotta a icona. Vale per le app che lasciano leggere i propri comandi.'],
   ['clipboard', 'Cronologia dei testi copiati', 'Solo in memoria: sparisce chiudendo Jarvis.']];
 function showPrefs() {
   if (!$('#prefs').children.length) for (const [name, text, hint] of PREFS) {

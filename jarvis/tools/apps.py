@@ -67,19 +67,25 @@ def match(query: str, names: list[str]) -> list[str]:
     return [n for n, key in table.items() if key in close]
 
 
-@tool("open_app", "Apri app", "Apre un'applicazione installata sul computer.",
-      {"name": {"type": "string", "description": "Nome dell'app, es. Spotify, Blocco note"}}, ["name"], timeout=30)
-def open_app(ctx, name):
+@tool("open_app", "Apri app", "Apre un'applicazione installata sul computer. Di solito compare nella maschera di Jarvis e la finestra vera resta "
+      "ridotta a icona: per comandarla usa poi app_mask.",
+      {"name": {"type": "string", "description": "Nome dell'app, es. Spotify, Blocco note"},
+       "real": {"type": "boolean", "description": "true = finestra vera, senza maschera: se lo chiede la persona o se poi va affiancata"}}, ["name"], timeout=50)
+def open_app(ctx, name, real=False):
     apps = {a["Name"]: a["AppID"] for a in installed_apps()}
     found = match(name, list(apps)) or match(ALIASES.get(normal(name), ""), list(apps))
     if not found:
         raise ToolError(f"Non trovo un'app chiamata «{name}» fra quelle installate.")
     app_id = apps[found[0]]
     before = set(top_windows())
+    others = f" Altre possibili: {', '.join(found[1:4])}." if len(found) > 1 else ""
+    if not real and ctx.masks and ctx.config["JARVIS_MASKS"] == "1":
+        from .masks import can_mask, wear
+        if can_mask(found[0], app_id):
+            return wear(ctx, found[0], app_id, before) + others
     # Alcune voci del menu Start sono collegamenti a siti: anche quelle passano da qui.
     os.startfile(app_id if app_id.startswith(("http://", "https://")) else f"shell:AppsFolder\\{app_id}")
     dress(before)
-    others = f" Altre possibili: {', '.join(found[1:4])}." if len(found) > 1 else ""
     return f"Avvio richiesto per {found[0]}.{others}"
 
 

@@ -29,7 +29,7 @@ def use(tool_name, ctx, **args):
 # Pannelli e note
 
 def test_i_nomi_dello_strumento_sono_quelli_dei_pannelli():
-    assert set(TOOLS["panel"].params["name"]["enum"]) == set(P.PANELS)
+    assert set(TOOLS["panel"].params["name"]["enum"]) == set(P.PANELS) - {"app"}     # la maschera ha il suo strumento
 
 
 def test_mostra_ingrandisce_uno_alla_volta_e_chiude(ctx, seen, monkeypatch):

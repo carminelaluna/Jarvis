@@ -9,9 +9,10 @@ from ..registry import TOOLS, ToolError, check_args, tool
 
 # Solo azioni innocue o annullabili. Quelle che chiedono conferma la chiedono anche dentro una routine.
 ALLOWED = ("open_app", "open_website", "open_file", "windows", "media", "volume", "brightness", "panel", "theme", "preference", "weather", "briefing")
-PREFERENCES = {"alerts": "JARVIS_ALERTS", "frames": "JARVIS_FRAMES", "diary": "JARVIS_DIARY", "duck": "JARVIS_DUCK", "clipboard": "JARVIS_CLIPBOARD"}
+PREFERENCES = {"alerts": "JARVIS_ALERTS", "frames": "JARVIS_FRAMES", "diary": "JARVIS_DIARY", "duck": "JARVIS_DUCK", "clipboard": "JARVIS_CLIPBOARD", "masks": "JARVIS_MASKS"}
 LABELS = {"alerts": "Avvisi spontanei", "frames": "Cornici su tutte le finestre", "diary": "Memoria delle conversazioni",
-          "duck": "Musica più bassa mentre si parla", "clipboard": "Cronologia degli appunti"}
+          "duck": "Musica più bassa mentre si parla", "clipboard": "Cronologia degli appunti",
+          "masks": "Maschera di Jarvis sulle app che apro"}
 
 
 def find(ctx, name: str) -> dict:
@@ -41,7 +42,7 @@ def parse(steps: str) -> list[dict]:
 
 
 @tool("routine", "Routine", "Crea, avvia, elenca o cancella una routine: più azioni con un comando, come «modalità lavoro». "
-      f"I passi possono usare: {', '.join(ALLOWED)}. Per affiancare le finestre usa windows con left e right dopo open_app. "
+      f"I passi possono usare: {', '.join(ALLOWED)}. Per affiancare le finestre usa windows con left e right dopo open_app con real=true. "
       "Prima di salvarne una riassumi i passi alla persona. Se chiede una modalità che non conosci, guarda l'elenco e poi proponi di crearla.",
       {"action": {"type": "string", "enum": ["save", "run", "list", "remove"]},
        "name": {"type": "string"},
@@ -82,7 +83,7 @@ def describe(step: dict) -> str:
 
 
 @tool("preference", "Preferenza", "Accende o spegne una preferenza di Jarvis. alerts = avvisi spontanei e buongiorno, frames = cornici "
-      "turchesi su tutte le finestre, diary = ricordare le conversazioni passate (spegnendolo si cancellano quelle salvate), duck = abbassa le altre app mentre si parla, clipboard = cronologia dei testi copiati.",
+      "turchesi su tutte le finestre, diary = ricordare le conversazioni passate (spegnendolo si cancellano quelle salvate), duck = abbassa le altre app mentre si parla, clipboard = cronologia dei testi copiati, masks = aprire le app dentro la maschera di Jarvis.",
       {"name": {"type": "string", "enum": list(PREFERENCES)}, "on": {"type": "boolean"}}, ["name", "on"])
 def preference(ctx, name, on):
     ctx.prefer(name, on)

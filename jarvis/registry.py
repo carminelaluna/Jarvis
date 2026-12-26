@@ -34,6 +34,7 @@ class Context:
     panels: Any = None
     browser: Any = None
     routines: Any = None
+    masks: Any = None
     call: Callable[[str, dict], dict] | None = None     # usa un altro strumento, con le sue conferme
     watches: list[dict] = field(default_factory=list)
     clips: Any = None

@@ -1,5 +1,6 @@
 // I pannelli: Jarvis li apre a voce, i pulsanti in alto fanno la stessa cosa. Il contenuto arriva dal programma.
 import { weatherIcon } from './instruments.js';
+import { createMask } from './mask.js';
 
 const NAMES = [['agenda', 'Promemoria'], ['note', 'Note'], ['meteo', 'Meteo'], ['notizie', 'Notizie'], ['mappa', 'Mappa'],
   ['musica', 'Musica'], ['file', 'File'], ['finestre', 'Finestre'], ['programmi', 'Programmi'], ['dischi', 'Dischi'],
@@ -52,6 +53,7 @@ export function createPanels(send, changed) {
       .map(([about, text]) => button(text, () => show('notizie', about, open.get('notizie').big)))),
   };
   const DRAW = {
+    app: createMask({ el, button, bar, minutes, send }),
     agenda: (d) => el('div', { cls: 'stack' }, list(d.items, (r) => [el('span', { cls: 'main' }, r.text), el('span', { cls: 'fine' }, `${day(r.at)}, ${time(r.at)}`),
       button('Togli', () => use('reminder', { action: 'cancel', id: r.id }), { 'aria-label': `Togli ${r.text}` })], 'Nessun promemoria. Di’ «ricordami di…» oppure «timer di dieci minuti».'),
       d.watching.length ? el('div', {}, el('p', { cls: 'fine' }, 'Ti avviso'), list(d.watching, (w) => [el('span', { cls: 'main' }, w.label),
@@ -169,11 +171,15 @@ export function createPanels(send, changed) {
       Object.assign(v, { arg: m.arg, big: m.big });
       v.box.classList.toggle('big', m.big);
       const key = JSON.stringify([m.data, m.error]);
+      if (m.name === 'app' && m.arg) { v.box.querySelector('h2').textContent = m.arg; v.box.setAttribute('aria-label', m.arg); }
       if (key !== v.key) {
-        const at = [...v.body.querySelectorAll('button, input')].indexOf(document.activeElement), top = v.body.scrollTop;
+        const field = document.activeElement, from = field?.selectionStart, to = field?.selectionEnd;
+        const at = [...v.body.querySelectorAll('button, input, textarea')].indexOf(field), top = v.body.scrollTop;
         v.body.replaceChildren(m.error ? el('p', { cls: 'bad' }, m.error) : m.data ? DRAW[m.name](m.data) : empty('Un momento'));
         v.key = key; v.body.scrollTop = top;
-        if (at >= 0) v.body.querySelectorAll('button, input')[at]?.focus();
+        const again = at >= 0 ? v.body.querySelectorAll('button, input, textarea')[at] : null;
+        again?.focus({ preventScroll: true });
+        if (again && from != null && again.tagName === field.tagName && again.setSelectionRange && again.type !== 'checkbox') again.setSelectionRange(from, to);
       }
       if (grew) { open.delete(m.name); open.set(m.name, v); }
       if (isNew || grew || v.wasBig !== m.big) refresh();

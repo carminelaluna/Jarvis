@@ -50,6 +50,10 @@ class FakeSession:
             self.talk("Molto bene, signore. Ne prendo atto.", 2)
         elif "pannelli" in text:
             self.call("panel", {"action": "show", "name": "meteo", "about": "Bologna"})
+        elif text.startswith("apri "):
+            self.call("open_app", {"name": text[5:]})
+        elif text.startswith("maschera "):
+            self.call("app_mask", dict(zip(("action", "target", "text"), text[9:].split("/"))))
         elif "spegni" in text:
             self.call("power", {"action": "shutdown"})
         elif "stato" in text:

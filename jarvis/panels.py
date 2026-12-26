@@ -41,6 +41,10 @@ def clips(ctx, arg):
     return {"on": ctx.clips.on, "items": [{**c, "text": c["text"][:300]} for c in ctx.clips.items]}
 
 
+def app(ctx, arg):
+    return ctx.masks.refresh()
+
+
 def forecast(ctx, arg):
     city = arg or ctx.config["JARVIS_CITY"]
     if not city:
@@ -88,16 +92,26 @@ Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $as=([System.WindowsRuntimeSystemExtensions].GetMethods()|?{$_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'})[0]
 function W($o,$t){$k=$as.MakeGenericMethod($t).Invoke($null,@($o));[void]$k.Wait(3000);$k.Result}
 $M=[Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager,Windows.Media.Control,ContentType=WindowsRuntime]
-$P=[Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties,Windows.Media.Control,ContentType=WindowsRuntime]
+# PowerShell non distingue le maiuscole: $P e $p sarebbero la stessa variabile.
+$props=[Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties,Windows.Media.Control,ContentType=WindowsRuntime]
 $m=W ($M::RequestAsync()) $M
+[void][Windows.Storage.Streams.IRandomAccessStream,Windows.Storage.Streams,ContentType=WindowsRuntime]
+$read=[IO.WindowsRuntimeStreamExtensions].GetMethod('AsStreamForRead',[type[]]@([Windows.Storage.Streams.IInputStream,Windows.Storage.Streams,ContentType=WindowsRuntime]))
 while(Get-Process -Id PARENT){
- $s=$m.GetCurrentSession(); $r=@{}
- if($s){$p=W ($s.TryGetMediaPropertiesAsync()) $P;$t=$s.GetTimelineProperties()
-  $r=@{title=$p.Title;artist=$p.Artist;playing=($s.GetPlaybackInfo().PlaybackStatus -eq 'Playing');pos=[int]$t.Position.TotalSeconds;len=[int]$t.EndTime.TotalSeconds}}
+ if('APP'){$s=$m.GetSessions()|?{$_.SourceAppUserModelId -match 'APP'}|Select-Object -First 1}else{$s=$m.GetCurrentSession()}; $r=@{}
+ if($s){$p=W ($s.TryGetMediaPropertiesAsync()) $props;$t=$s.GetTimelineProperties()
+  $r=@{title=$p.Title;artist=$p.Artist;playing=($s.GetPlaybackInfo().PlaybackStatus -eq 'Playing');pos=[int]$t.Position.TotalSeconds;len=[int]$t.EndTime.TotalSeconds}
+  if($r.playing -and $r.len){$r.pos=[Math]::Min($r.len,[Math]::Max(0,[int]($r.pos+([DateTimeOffset]::Now-$t.LastUpdatedTime).TotalSeconds)))}
+  if('APP'){if("$($p.Title)$($p.Artist)" -ne $seen -or !$cover){$seen="$($p.Title)$($p.Artist)";$cover='';if($p.Thumbnail){
+    $x=W ($p.Thumbnail.OpenReadAsync()) ([Windows.Storage.Streams.IRandomAccessStreamWithContentType,Windows.Storage.Streams,ContentType=WindowsRuntime])
+    $b=New-Object IO.MemoryStream;$i=$read.Invoke($null,@($x));$i.CopyTo($b);$i.Dispose();$a=$b.ToArray()
+    if($a.Length -gt 99 -and $a.Length -lt 900000){$cover="data:image/$(if($a[0] -eq 137){'png'}else{'jpeg'});base64,"+[Convert]::ToBase64String($a)}}}
+   $r.cover=$cover}}
  [Console]::WriteLine(($r|ConvertTo-Json -Compress)); Start-Sleep -Milliseconds 1500
 }"""
 
-    def __init__(self):
+    def __init__(self, app: str = ""):
+        self.app = app      # vuoto = il lettore che sta suonando adesso
         self.process = None
         self.latest: dict = {}
         self.first = threading.Event()
@@ -106,7 +120,7 @@ while(Get-Process -Id PARENT){
         if self.process is None or self.process.poll() is not None:
             self.first.clear()
             self.process = subprocess.Popen(
-                ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", self.SCRIPT.replace("PARENT", str(psutil.Process().pid))],
+                ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", self.SCRIPT.replace("PARENT", str(psutil.Process().pid)).replace("APP", self.app)],
                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, encoding="utf-8", errors="replace",
                 creationflags=subprocess.CREATE_NO_WINDOW)
             threading.Thread(target=self._read, args=[self.process], daemon=True).start()
@@ -197,7 +211,7 @@ PANELS = {
     "finestre": Panel("Finestre aperte", windows, 2), "dischi": Panel("Dischi e rete", disks, 30),
     "musica": Panel("In riproduzione", music, 2), "file": Panel("File", recent), "notizie": Panel("Notizie", news, 900),
     "mappa": Panel("Mappa", where), "routine": Panel("Routine", routines, 2),
-    "appunti": Panel("Appunti", clips, 1),
+    "appunti": Panel("Appunti", clips, 1), "app": Panel("App", app, 2),
 }
 
 
@@ -226,6 +240,8 @@ class Panels:
             return False
         if name == "musica":
             player.stop()
+        elif name == "app":
+            self.ctx.masks.release()
         self.emit({"type": "panel_closed", "name": name})
         return True
 
