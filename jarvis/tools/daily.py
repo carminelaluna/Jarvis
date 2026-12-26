@@ -73,6 +73,21 @@ def weather_panel(city: str) -> dict:
             "min": d["temperature_2m_min"][0], "max": d["temperature_2m_max"][0]}
 
 
+def rain_soon(city: str) -> str:
+    """L'ora in cui comincia a piovere entro tre ore, se adesso è asciutto."""
+    place, now, _ = forecast(city, 1)
+    if now["weather_code"] >= 51:
+        return ""
+    try:
+        h = httpx.get("https://api.open-meteo.com/v1/forecast", timeout=10, params={
+            "latitude": place["latitude"], "longitude": place["longitude"], "timezone": "auto", "forecast_hours": 4,
+            "hourly": "precipitation_probability,precipitation"}).raise_for_status().json()["hourly"]
+    except (httpx.HTTPError, ValueError, KeyError):
+        return ""
+    return next((at[11:16] for at, p, mm in list(zip(h["time"], h["precipitation_probability"], h["precipitation"]))[1:]
+                 if (p or 0) >= 60 and (mm or 0) >= .2), "")
+
+
 @tool("reminder", "Promemoria", "Timer e promemoria: li crea, elenca o cancella. Suonano solo se Jarvis è aperto; "
       "quelli scaduti da chiuso vengono annunciati alla riapertura.",
       {"action": {"type": "string", "enum": ["add", "list", "cancel"]},

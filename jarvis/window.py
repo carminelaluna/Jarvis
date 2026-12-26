@@ -32,6 +32,7 @@ from .tools.theme import frame  # noqa: E402
 
 PAGES = Path(__file__).parent.parent / "web" / "browser"
 SCRIPT = (PAGES / "page.js").read_text("utf-8")
+DARK = (PAGES / "dark.js").read_text("utf-8")
 NIGHT = Color.FromArgb(11, 24, 38)
 BAR = 88
 
@@ -66,6 +67,8 @@ class Tab:
 class Window:
     def __init__(self, data: str, hidden: bool):
         self.data, self.tabs, self.current, self.waiting = data, [], None, []
+        self.light_file = Path(data) / "siti-chiari"      # c'è solo se la persona non vuole i siti scuri
+        self.dark = not self.light_file.exists()
         self.form = Forms.Form()
         self.form.Text = "Jarvis Browser"
         self.form.Icon = icon()
@@ -155,6 +158,7 @@ class Window:
 
         def finished(*_):
             tab.loading = False
+            self._shade(tab)        # alcuni siti mettono lo sfondo solo alla fine
             tab.settled.set()
             changed()
 
@@ -173,12 +177,25 @@ class Window:
         core.SourceChanged += changed
         core.NavigationStarting += starting
         core.NavigationCompleted += finished
+        core.DOMContentLoaded += lambda s, e: self._shade(tab)
         core.NewWindowRequested += popup
         core.ContainsFullScreenElementChanged += fullscreen
         if url:
             core.Navigate(url)
         else:
             core.NavigateToString((PAGES / "start.html").read_text("utf-8"))
+
+    def _shade(self, tab: Tab) -> None:
+        core = tab.view.CoreWebView2
+        if core and tab in self.tabs:
+            core.ExecuteScriptAsync(f"({DARK})({str(self.dark).lower()})")
+
+    def set_dark(self, on: bool) -> None:
+        self.dark = on
+        self.light_file.unlink(missing_ok=True) if on else self.light_file.touch()
+        for tab in self.tabs:
+            self._shade(tab)
+        self.show_state()
 
     def select(self, tab: Tab) -> None:
         self.current = tab
@@ -215,7 +232,7 @@ class Window:
         self.form.Text = f"{self.current.title} - Jarvis Browser" if self.current else "Jarvis Browser"
         core.PostWebMessageAsJson(json.dumps({
             "tabs": [{"title": t.title, "on": t is self.current, "loading": t.loading} for t in self.tabs],
-            "url": self.current.url if self.current else "",
+            "url": self.current.url if self.current else "", "dark": self.dark,
             "back": bool(page and page.CanGoBack), "forward": bool(page and page.CanGoForward)}))
 
     def _from_bar(self, m: dict) -> None:
@@ -228,6 +245,8 @@ class Window:
             self._address()
         elif what in ("select", "close") and 0 <= at < len(self.tabs):
             (self.select if what == "select" else self.close_tab)(self.tabs[at])
+        elif what == "dark":
+            self.set_dark(not self.dark)
         elif what in ("back", "forward", "reload"):
             self.step(what)
 
@@ -310,6 +329,8 @@ class Window:
             return self.ui(pick)
         if what == "new_tab":
             return self.ui(lambda: self.new_tab() and None)
+        if what in ("dark_on", "dark_off"):
+            return self.ui(lambda: self.set_dark(what == "dark_on"))
         if what == "quit":
             return self.ui(self.form.Close)
         if what == "page":

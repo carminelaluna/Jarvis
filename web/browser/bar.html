@@ -14,9 +14,10 @@
   .tab .name { flex: 1; min-width: 0; padding: 0 4px 0 12px; text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .tab .x { width: 28px; font-size: 16px; color: var(--muted); } .x:hover, #new:hover { color: var(--glow); }
   #new { width: 36px; height: 32px; font-size: 20px; }
-  form { display: grid; grid-template-columns: repeat(3, 36px) 1fr; gap: 4px; align-items: center; padding: 0 12px 6px; }
+  form { display: grid; grid-template-columns: repeat(3, 36px) 1fr 36px; gap: 4px; align-items: center; padding: 0 12px 6px; }
   form button { height: 34px; border-radius: 6px; } form button:hover:not(:disabled) { background: #17395a; } button:disabled { opacity: .35; cursor: default; }
   svg { width: 18px; height: 18px; display: block; margin: auto; fill: none; stroke: var(--glow); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  [aria-pressed=true] .half { fill: var(--glow); }
   input { width: 100%; height: 34px; padding: 0 14px; border: 1px solid var(--edge); border-radius: 6px; background: #0b1826; color: var(--text); font: inherit; font-size: 15px; user-select: text; }
   ::placeholder { color: var(--muted); }
   .loading form { background: linear-gradient(90deg, transparent, #5ce8e466, transparent) 0 100% / 40% 2px no-repeat; animation: run 1.2s linear infinite; }
@@ -30,6 +31,7 @@
   <button type="button" data-do="forward" aria-label="Avanti"><svg viewBox="0 0 20 20"><path d="M8 4l6 6-6 6"/></svg></button>
   <button type="button" data-do="reload" aria-label="Ricarica"><svg viewBox="0 0 20 20"><path d="M15.5 7A6 6 0 1 0 16 11M16 3v4h-4"/></svg></button>
   <input aria-label="Indirizzo o ricerca" placeholder="Scrivi un indirizzo o cosa cercare" spellcheck="false" autocomplete="off">
+  <button type="button" data-do="dark" aria-label="Siti scuri" aria-pressed="true" title="Siti scuri"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path class="half" d="M10 3a7 7 0 0 1 0 14z"/></svg></button>
 </form>
 <script>
   const $ = (s) => document.querySelector(s), send = (m) => chrome.webview.postMessage(m), box = $('input');
@@ -55,6 +57,7 @@
     $('#tabs').replaceChildren(...tabs, plus);
     if (document.activeElement !== box) box.value = m.url;
     $('[data-do=back]').disabled = !m.back; $('[data-do=forward]').disabled = !m.forward;
+    $('[data-do=dark]').setAttribute('aria-pressed', m.dark);
     document.body.classList.toggle('loading', m.tabs.some((t) => t.on && t.loading));
   });
 </script>

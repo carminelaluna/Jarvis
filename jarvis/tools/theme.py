@@ -20,13 +20,22 @@ EDGE, BAR, TEXT = 0xE4E85C, 0x3D2810, 0xF5EDDC      # turchese, blu notte, testo
 BACKUP = DATA / "tema-prima.json"
 
 
+_was_dark: dict[int, int] = {}     # com'era la barra di ogni finestra prima di colorarla
+
+
 def frame(hwnd: int, on: bool = True) -> bool:
     """Colora bordo e barra del titolo. Serve Windows 11; prima non succede niente."""
     default = 0xFFFFFFFF
     ok = False
     for attribute, value in ((20, 1), (34, EDGE if on else default), (35, BAR if on else default), (36, TEXT if on else default)):
-        if attribute == 20 and not on:
-            continue
+        if attribute == 20 and on and hwnd not in _was_dark:
+            now = ctypes.c_uint(0)
+            if dwm.DwmGetWindowAttribute(wintypes.HWND(hwnd), 20, ctypes.byref(now), 4) == 0:
+                _was_dark[hwnd] = now.value
+        elif attribute == 20 and not on:
+            if hwnd not in _was_dark:
+                continue
+            value = _was_dark.pop(hwnd)
         number = ctypes.c_uint(value)
         ok = dwm.DwmSetWindowAttribute(wintypes.HWND(hwnd), attribute, ctypes.byref(number), 4) == 0 or ok
     return ok
@@ -49,6 +58,36 @@ def dress(before: set[int], seconds: float = 12) -> None:
         if not done and front and front != started:
             frame(front)
     threading.Thread(target=watch, daemon=True, name="cornici").start()
+
+
+class Keeper:
+    """Finché è acceso, ogni finestra che si apre prende la cornice; da spento tutte tornano normali."""
+
+    def __init__(self):
+        self._stop: threading.Event | None = None
+
+    def set(self, on: bool) -> None:
+        if on == (self._stop is not None):
+            return
+        if on:
+            self._stop = threading.Event()
+            threading.Thread(target=self._run, args=[self._stop], daemon=True, name="tema").start()
+        else:
+            self._stop.set()
+            self._stop = None
+
+    @staticmethod
+    def _run(stop: threading.Event) -> None:
+        from .apps import top_windows
+        done: set[int] = set()
+        while not stop.is_set():
+            now = set(top_windows())
+            for hwnd in now - done:
+                frame(hwnd)
+            done = now
+            stop.wait(.7)
+        for hwnd in top_windows():
+            frame(hwnd, False)
 
 
 _PERSONAL = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"

@@ -35,16 +35,17 @@ def open_window(url: str) -> None:
     os.startfile(url)
 
 
-def hotkey(toggle) -> None:
-    """Ctrl+Alt+J accende e spegne il microfono da qualunque programma."""
+def hotkey(toggle, dictate) -> None:
+    """Ctrl+Alt+J accende e spegne il microfono da qualunque programma, Ctrl+Alt+D la dettatura."""
     user32 = ctypes.windll.user32
     if not user32.RegisterHotKey(None, 1, 0x4003, ord("J")):
         logging.warning("Ctrl+Alt+J è già usato da un altro programma")
-        return
+    if not user32.RegisterHotKey(None, 2, 0x4003, ord("D")):
+        logging.warning("Ctrl+Alt+D è già usato da un altro programma")
     msg = wintypes.MSG()
     while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
         if msg.message == 0x0312:
-            toggle()
+            (toggle if msg.wParam == 1 else dictate)()
 
 
 def main() -> None:
@@ -76,7 +77,8 @@ def main() -> None:
 
     async def serve():
         loop = asyncio.get_running_loop()
-        threading.Thread(target=hotkey, args=[lambda: loop.call_soon_threadsafe(toggle)], daemon=True).start()
+        threading.Thread(target=hotkey, args=[lambda: loop.call_soon_threadsafe(toggle),
+                                                       lambda: loop.call_soon_threadsafe(app.state.dictate)], daemon=True).start()
         await server.serve(sockets=[sock])
 
     asyncio.run(serve())

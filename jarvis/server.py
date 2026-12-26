@@ -14,24 +14,30 @@ from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response
 
 from . import tools  # noqa: F401
+from .alerts import Alerts, may_speak
 from .brain import Brain
+from .clips import Clips
 from .config import DATA, PORT, WEB, Config
+from .dictation import Dictation
+from .duck import Duck
 from .panels import PANELS, Panels, player
 from .providers import PROVIDERS
 from .registry import Context, Runner, ToolError
 from .store import JsonList
 from .tools import theme
 from .tools.browser import Browser
-from .tools.daily import due, weather_panel
+from .tools.daily import briefing, due, rain_soon, weather_panel
+from .tools.routines import PREFERENCES
+from .tools.watches import ready
 from .tools.system import telemetry
 from .wake import WakeListener
 
 log = logging.getLogger("jarvis.server")
 FILES = {"": "index.html", "style.css": "style.css", "app.js": "app.js", "orb.js": "orb.js",
          "mic-worklet.js": "mic-worklet.js", "icon.svg": "icon.svg",
-         "instruments.js": "instruments.js", "panels.js": "panels.js"}
+         "instruments.js": "instruments.js", "panels.js": "panels.js", "menu.js": "menu.js"}
 # Quello che i pulsanti dei pannelli possono chiedere. Le conferme valgono come per la voce.
-BUTTONS = {"notes", "reminder", "windows", "media", "volume", "open_file", "open_website", "theme"}
+BUTTONS = {"notes", "reminder", "windows", "media", "volume", "open_file", "open_website", "theme", "browser", "routine", "preference", "watch", "dictation", "clipboard", "personality"}
 
 
 class Hub:
@@ -44,7 +50,7 @@ class Hub:
         self.confirms: dict[str, dict] = {}
 
     def emit(self, event: dict) -> None:
-        if event["type"] in ("status", "mic", "wake_word", "weather"):
+        if event["type"] in ("status", "mic", "wake_word", "weather", "dictation"):
             self.state[event["type"]] = event
         elif event["type"] == "panel":
             self.state["panel:" + event["name"]] = event
@@ -69,11 +75,55 @@ def create_app(config: Config | None = None, token: str | None = None, port: int
     origins = {f"http://{h}" for h in hosts}
     hub = Hub()
     memory, reminders = JsonList(data / "memory.json"), JsonList(data / "reminders.json")
-    ctx = Context(config, memory, reminders, notes=JsonList(data / "notes.json"), browser=Browser(data / "browser"))
+    ctx = Context(config, memory, reminders, notes=JsonList(data / "notes.json"), browser=Browser(data / "browser"),
+                  routines=JsonList(data / "routines.json"))
     # Gli strumenti lavorano in altri fili: gli eventi tornano nel ciclo principale.
     panels = ctx.panels = Panels(ctx, lambda event: hub.loop.call_soon_threadsafe(hub.emit, event))
     runner = Runner(ctx, hub.emit, lambda text: brain.say(text))
-    brain = Brain(config, runner, memory, hub.emit, hub._put, connect)
+
+    def from_brain(event: dict) -> None:
+        if event["type"] == "mic" and config["JARVIS_DUCK"] == "1":
+            duck.set(event["on"])
+        hub.emit(event)
+    brain = Brain(config, runner, memory, from_brain, hub._put, connect, JsonList(data / "conversations.json"))
+    keeper, alerts = theme.Keeper(), Alerts(data / "alerts.json")
+    ducker, ctx.clips, dictation = Duck(data / "volumi.json", data / "finestra"), Clips(), Dictation(hub.emit)
+
+    class duck:     # parlare con l'audio di Windows può richiedere un attimo: mai nel ciclo principale
+        @staticmethod
+        def set(low: bool) -> None:
+            later(asyncio.to_thread(ducker.set, low))
+
+    def dictate(on: bool) -> None:
+        if on:
+            brain.set_mic(False)
+            wake.reset()
+        dictation.set(on)
+    ctx.dictate = lambda on: hub.loop.call_soon_threadsafe(dictate, on)
+
+    def restyle(style: str) -> None:
+        config.save(JARVIS_STYLE=style)
+        brain.settings_changed()
+        hub.emit(public_settings())
+    ctx.restyle = lambda style: hub.loop.call_soon_threadsafe(restyle, style)
+    app_state = {"dictate": lambda: dictate(not dictation.on)}
+
+    def call_tool(name: str, args: dict) -> dict:
+        return asyncio.run_coroutine_threadsafe(runner.call(name, args), hub.loop).result(60)
+    ctx.call = call_tool
+
+    def prefer(name: str, on: bool) -> None:
+        config.save(**{PREFERENCES[name]: "1" if on else "0"})
+        if name == "frames":
+            keeper.set(on)
+        elif name == "clipboard":
+            ctx.clips.set(on)
+        elif name == "duck" and not on:
+            duck.set(False)
+        elif name == "diary" and not on:
+            brain.forget_talks()
+        hub.emit(public_settings())
+    ctx.prefer = lambda name, on: hub.loop.call_soon_threadsafe(prefer, name, on)
 
     def set_wake(on: bool) -> None:
         brain.wake_word = on
@@ -82,7 +132,7 @@ def create_app(config: Config | None = None, token: str | None = None, port: int
 
     def woken() -> None:
         # Fra il riconoscimento e questo momento la persona può aver già aperto o disattivato il microfono.
-        if not brain.wake_word or brain.mic:
+        if not brain.wake_word or brain.mic or dictation.on:
             return
         heard = wake.recent()
         hub.emit({"type": "woken"})
@@ -141,14 +191,67 @@ def create_app(config: Config | None = None, token: str | None = None, port: int
             except asyncio.TimeoutError:
                 pass
 
+    async def heed():
+        """Gli avvisi spontanei: guarda ogni minuto, parla solo se non disturba."""
+        turn, rain = 0, ""
+        while True:
+            await asyncio.sleep(5 if turn == 0 else 60)
+            turn += 1
+            if config["JARVIS_ALERTS"] != "1" or not hub.clients:
+                continue
+            try:
+                if turn % 20 == 1:
+                    city = config["JARVIS_CITY"]
+                    try:
+                        rain = await asyncio.to_thread(rain_soon, city) if city else ""
+                    except ToolError:
+                        rain = ""
+                for name, text in alerts.check(datetime.now(), telemetry(), rain):
+                    hub.emit({"type": "alert", "text": text})
+                    if not config.has_key or not may_speak(datetime.now()):
+                        continue
+                    for _ in range(12):
+                        if not brain.talking:
+                            break
+                        await asyncio.sleep(5)
+                    if name == "buongiorno":
+                        facts = await asyncio.to_thread(briefing, ctx)
+                        brain.say("[SISTEMA] Primo incontro della giornata. Dai il buongiorno e riassumi in due o tre frasi solo ciò che "
+                                  f"conta oggi:\n{facts}")
+                    else:
+                        brain.say(f"[SISTEMA] Avviso spontaneo: dillo in una frase breve, senza chiedere altro. {text}")
+            except Exception:
+                log.exception("Avvisi")
+
+    async def look_out():
+        """Le cose da tenere d'occhio, un'occhiata ogni sei secondi."""
+        while True:
+            await asyncio.sleep(6)
+            for w in list(ctx.watches) if hub.clients else []:
+                try:
+                    if (text := await asyncio.to_thread(ready, w)) and w in ctx.watches:
+                        ctx.watches.remove(w)
+                        hub.emit({"type": "alert", "text": text})
+                        if config.has_key and may_speak(datetime.now()):
+                            brain.say(f"[SISTEMA] È successo quello che la persona aspettava, diglielo in una frase: {text}")
+                except Exception:
+                    log.exception("Controllo di %s", w["label"])
+
     @asynccontextmanager
     async def lifespan(app):
         loop = hub.loop = asyncio.get_running_loop()
         set_wake(config["JARVIS_WAKE"] == "1")
         ctx.standby = lambda: loop.call_soon_threadsafe(brain.set_mic, False)
         jobs = [asyncio.create_task(brain.run()), asyncio.create_task(clock()), asyncio.create_task(sky()),
-                asyncio.create_task(panels.run(lambda: bool(hub.clients)))]
+                asyncio.create_task(panels.run(lambda: bool(hub.clients))), asyncio.create_task(heed()), asyncio.create_task(look_out())]
+        keeper.set(config["JARVIS_FRAMES"] == "1")
+        ctx.clips.set(config["JARVIS_CLIPBOARD"] == "1")
+        duck.set(False)     # se l'ultima volta si è chiuso male, i volumi tornano com'erano
         yield
+        brain.save_talk()
+        keeper.set(False)
+        ctx.clips.set(False)
+        await asyncio.to_thread(ducker.set, False)
         player.stop()
         for job in jobs:
             job.cancel()
@@ -156,6 +259,7 @@ def create_app(config: Config | None = None, token: str | None = None, port: int
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.token, app.state.brain, app.state.hub, app.state.runner = token, brain, hub, runner
+    app.state.dictate = app_state["dictate"]
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
@@ -205,8 +309,8 @@ def create_app(config: Config | None = None, token: str | None = None, port: int
         return public_settings()
 
     def public_settings() -> dict:
-        return {"type": "settings", "has_key": config.has_key, "city": config["JARVIS_CITY"],
-                "provider": config["JARVIS_PROVIDER"], "providers": {
+        return {"type": "settings", "style": config["JARVIS_STYLE"], "has_key": config.has_key, "city": config["JARVIS_CITY"],
+                "provider": config["JARVIS_PROVIDER"], "prefs": {n: config[k] == "1" for n, k in PREFERENCES.items()}, "providers": {
                     name: {"has_key": bool(config[p.key]), "voices": p.voices, "voice": config[p.voice] if p.voice else ""}
                     for name, p in PROVIDERS.items()}}
 
@@ -233,7 +337,9 @@ def create_app(config: Config | None = None, token: str | None = None, port: int
                 if frame["type"] == "websocket.disconnect":
                     break
                 if frame.get("bytes"):
-                    if brain.mic:
+                    if dictation.on:
+                        dictation.feed(frame["bytes"])
+                    elif brain.mic:
                         brain.hear(frame["bytes"])
                     elif brain.wake_word:
                         wake.feed(frame["bytes"])
@@ -246,6 +352,7 @@ def create_app(config: Config | None = None, token: str | None = None, port: int
             hub.clients.discard(queue)
             if not hub.clients:
                 brain.set_mic(False)
+                dictation.set(False)
 
     background: set[asyncio.Task] = set()
 
@@ -264,6 +371,7 @@ def create_app(config: Config | None = None, token: str | None = None, port: int
         kind = msg.get("type")
         if kind == "mic":
             wake.reset()
+            dictation.set(False)
             brain.set_mic(bool(msg.get("on")))
         elif kind == "wake_word":
             on = msg.get("on") is True

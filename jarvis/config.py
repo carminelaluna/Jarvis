@@ -29,6 +29,12 @@ DEFAULTS = {
     "JARVIS_CITY": "",
     "JARVIS_WEB_SEARCH": "1",
     "JARVIS_WAKE": "1",
+    "JARVIS_ALERTS": "1",
+    "JARVIS_FRAMES": "1",
+    "JARVIS_DIARY": "1",
+    "JARVIS_DUCK": "1",
+    "JARVIS_CLIPBOARD": "0",
+    "JARVIS_STYLE": "maggiordomo",
 }
 
 

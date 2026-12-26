@@ -117,10 +117,10 @@ def confirm_browser(ctx, action, target="", text="", number=None):
 
 @tool("browser", "Browser", "Comanda la pagina aperta nel browser di Jarvis. search = cerca sul web a schermo; read = legge il testo; "
       "list = elenca con un numero collegamenti, campi e pulsanti; follow = segue un collegamento; type e press = scrive in un campo "
-      "o preme un pulsante, e chiedono conferma. Per aprire un sito usa open_website.",
+      "o preme un pulsante, e chiedono conferma; dark_on e dark_off = siti scuriti o con i loro colori. Per aprire un sito usa open_website.",
       {"action": {"type": "string", "enum": ["search", "read", "list", "follow", "type", "press", "back", "forward", "reload",
                                              "scroll_down", "scroll_up", "top", "bottom", "new_tab", "tabs", "select_tab",
-                                             "close_tab", "quit"]},
+                                             "close_tab", "dark_on", "dark_off", "quit"]},
        "target": {"type": "string", "description": "Numero preso da list, o testo del collegamento, campo o pulsante"},
        "text": {"type": "string", "description": "Parole da cercare con search, o testo da scrivere con type"},
        "number": {"type": "integer", "description": "Numero della scheda, dalla prima a sinistra; per read, da quale carattere"}},

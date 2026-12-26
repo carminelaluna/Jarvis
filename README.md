@@ -36,32 +36,45 @@ Con Claude, Jarvis parla italiano, inglese, spagnolo, francese e portoghese.
 
 | | Strumenti |
 |---|---|
-| Pannelli | promemoria, note, meteo della settimana, notizie, mappa, musica, file, finestre, programmi, dischi |
+| Pannelli | promemoria, note, meteo della settimana, notizie, mappa, musica, file, finestre, programmi, dischi, routine, appunti |
+| Di sua iniziativa | buongiorno con il riepilogo, batteria scarica, disco o memoria pieni, pioggia in arrivo |
+| Routine | più azioni con un comando: «crea la modalità lavoro: apri Word e Spotify, affiancali e metti il volume al 30» |
+| Avvisami quando | un programma si chiude, uno scaricamento finisce, la batteria arriva a un livello, una pagina web cambia |
+| Dettatura | scrive quello che dici nel programma che hai davanti. Ctrl+Alt+D, oppure «fine dettatura» per smettere |
 | Browser | apre, cerca, legge, scorre, segue collegamenti, gestisce le schede |
 | Computer | app, finestre, tema, musica, volume, luminosità, stato, blocco e spegnimento, comandi PowerShell |
 | File | cerca, apre, copia, sposta, rinomina, Cestino, annulla. Solo in Desktop, Documenti, Download, Immagini, Musica, Video |
-| Giornata | ora, meteo, timer e promemoria, briefing, memoria, ricerca sul web |
+| Giornata | ora, meteo, timer e promemoria, briefing, memoria, conversazioni passate, ricerca sul web |
+| Carattere | maggiordomo, conciso, sarcastico, amichevole: «sii più conciso» |
 | Schermo | lo guarda quando glielo chiedi |
 
 **Chiedono sempre un clic su «Conferma»**: Cestino, chiusura di finestre, sospensione, spegnimento, riavvio, comandi PowerShell, apertura di file che possono eseguire programmi, scrivere o premere pulsanti in una pagina web. Il modello non può confermare da solo e la voce non basta.
+
+## Il menu degli anelli
+
+![Il menu aperto attorno agli anelli](docs/menu.png)
+
+Clicca gli anelli: le voci si aprono in cerchio, il centro torna indietro o chiude. Funziona anche da tastiera, con frecce ed Esc.
 
 ## Pannelli
 
 ![Quattro pannelli aperti: note, meteo, notizie e musica](docs/pannelli.png)
 
-Si aprono a voce, scrivendo o dai nomi in alto: «mostra le note», «fammi vedere la mappa di Roma», «ingrandisci le notizie», «chiudi tutti i pannelli». Le notizie arrivano da ANSA, o dalla BBC se le chiedi in inglese.
+Si aprono a voce, scrivendo o dal menu degli anelli: «mostra le note», «fammi vedere la mappa di Roma», «ingrandisci le notizie», «chiudi tutti i pannelli». Trascinali dal titolo per spostarli: Jarvis ricorda dove li lasci. «Rimetti in ordine i pannelli» è nel menu, sotto Aspetto.
+
+Le notizie arrivano da ANSA, o dalla BBC se le chiedi in inglese.
 
 ## Il browser
 
 ![Il browser di Jarvis con la pagina iniziale](docs/browser.png)
 
-Si apre con «apri ansa.it» o «cerca una ricetta». Poi: «leggimi la pagina», «vai giù», «apri il secondo collegamento», «torna indietro», «chiudi la scheda». Usa il motore di Edge, con accessi separati. I siti compaiono scuri solo se offrono una versione scura.
+Si apre con «apri ansa.it» o «cerca una ricetta». Poi: «leggimi la pagina», «vai giù», «apri il secondo collegamento», «torna indietro», «chiudi la scheda». Usa il motore di Edge, con accessi separati. I siti chiari vengono scuriti; qualche riquadro può restare chiaro. Il pulsante accanto all'indirizzo, o «rimetti i siti chiari», lo spegne.
 
 Password, carte e pagamenti li fai sempre tu, a mano: Jarvis rifiuta i campi e i pulsanti che riconosce come tali. Per usare il browser di sempre, di' «aprilo nel mio browser».
 
 ## Il tema nelle altre app
 
-- Le finestre che Jarvis apre prendono bordo turchese e barra blu notte. Serve Windows 11. Le app che si disegnano la barra da sole mostrano solo il bordo.
+- Finché Jarvis è aperto, tutte le finestre prendono bordo turchese e barra blu notte. Chiudendolo tornano normali. Si spegne in Impostazioni. Serve Windows 11. Le app che si disegnano la barra da sole mostrano solo il bordo.
 - «Colori di Jarvis in tutto Windows», nelle Impostazioni, attiva modo scuro e turchese per tutto il sistema. Spegnendolo tornano i colori di prima.
 - L'interno delle app di altri non si può ridisegnare: decide ogni app se seguire i colori di Windows.
 
@@ -80,6 +93,10 @@ Il cerchio al centro si gonfia con la voce. I blocchetti attorno sono dati veri:
 
 - In attesa della parola «Jarvis» il microfono è aperto, ma l'audio resta sul computer e non viene salvato.
 - Al servizio scelto vanno: la voce durante una conversazione, più 1,6 secondi prima della parola «Jarvis» (con Claude solo il testo di ciò che dici), i ricordi salvati, i risultati degli strumenti, lo schermo solo su richiesta.
+- Le conversazioni passate restano in `data/conversations.json`, al massimo quindici. All'inizio di una nuova, le ultime vanno allo stesso servizio con cui le hai avute. Spegnendo «Ricorda le conversazioni passate» si cancellano.
+- La dettatura gira sul computer con Parakeet: la prima volta scarica circa 660 MB. L'audio non esce.
+- La cronologia dei testi copiati è spenta finché non la accendi. Sta solo in memoria e salta ciò che i gestori di password segnano come riservato. Va al servizio scelto se chiedi a Jarvis di leggerla.
+- «Avvisami quando» su una pagina web la scarica ogni tre minuti. Accetta solo siti pubblici.
 - La città scelta va a [Open-Meteo](https://open-meteo.com/) per il meteo. I luoghi cercati sulla mappa vanno a [OpenStreetMap](https://www.openstreetmap.org/), solo quando apri quel pannello.
 - Il testo di una pagina va al servizio scelto quando chiedi a Jarvis di leggerla o di agire al suo interno. Anche i dati dei pannelli aperti a voce o scrivendo. Cronologia e accessi del browser restano in `data/browser`.
 - Cambiando servizio, la conversazione in corso non passa a quello nuovo. I ricordi salvati sì.
@@ -89,7 +106,7 @@ Il cerchio al centro si gonfia con la voce. I blocchetti attorno sono dati veri:
 
 ## Impostazioni in `.env`
 
-- Comuni: `JARVIS_PROVIDER` (`gemini`, `chatgpt`, `claude`), `JARVIS_CITY`, `JARVIS_WEB_SEARCH` e `JARVIS_WAKE` (1 o 0).
+- Comuni: `JARVIS_PROVIDER` (`gemini`, `chatgpt`, `claude`), `JARVIS_CITY`, `JARVIS_STYLE`; con 1 o 0: `JARVIS_WEB_SEARCH`, `JARVIS_WAKE`, `JARVIS_ALERTS`, `JARVIS_FRAMES`, `JARVIS_DIARY`, `JARVIS_DUCK`, `JARVIS_CLIPBOARD`.
 - Gemini: `GEMINI_API_KEY`, `JARVIS_VOICE`, `JARVIS_MODEL`, `JARVIS_VISION_MODEL`.
 - ChatGPT: `OPENAI_API_KEY`, `JARVIS_OPENAI_VOICE`, `JARVIS_OPENAI_MODEL`, `JARVIS_OPENAI_TEXT_MODEL` (schermo e ricerca).
 - Claude: `ANTHROPIC_API_KEY`, `JARVIS_CLAUDE_MODEL`.
@@ -101,7 +118,7 @@ Il cerchio al centro si gonfia con la voce. I blocchetti attorno sono dati veri:
 .venv\Scripts\python -m pytest -q
 ```
 
-`jarvis/brain.py` tiene la conversazione, `gemini.py`, `chatgpt.py` e `claude.py` i collegamenti, `speech.py` ascolto e voce locali, `wake.py` la parola di attivazione, `panels.py` i pannelli, `window.py` il browser, `registry.py` il cancello delle conferme, `tools/` gli strumenti, `web/` la finestra.
+`jarvis/brain.py` tiene la conversazione, `gemini.py`, `chatgpt.py` e `claude.py` i collegamenti, `speech.py` ascolto e voce locali, `wake.py` la parola di attivazione, `alerts.py` gli avvisi, `dictation.py` la dettatura, `panels.py` i pannelli, `window.py` il browser, `registry.py` il cancello delle conferme, `tools/` gli strumenti, `web/` la finestra.
 I test usano servizi finti: non consumano le chiavi. Se qualcosa non va, guarda `data/jarvis.log`.
 
 ## Licenza

@@ -153,8 +153,8 @@ def confirm_window(ctx, action, title=""):
     return f"Chiudere la finestra «{find_window(title)[0]}»" if action == "close" else None
 
 
-@tool("windows", "Finestre", "Elenca, porta davanti, riduce, ingrandisce o chiude le finestre aperte.",
-      {"action": {"type": "string", "enum": ["list", "focus", "minimize", "maximize", "close", "show_desktop"]},
+@tool("windows", "Finestre", "Elenca, porta davanti, riduce, ingrandisce, affianca a sinistra o destra, o chiude le finestre aperte.",
+      {"action": {"type": "string", "enum": ["list", "focus", "minimize", "maximize", "left", "right", "close", "show_desktop"]},
        "title": {"type": "string", "description": "Parte del titolo della finestra"}},
       ["action"], confirm=confirm_window)
 def windows(ctx, action, title=""):
@@ -176,6 +176,13 @@ def windows(ctx, action, title=""):
         if not user32.SetForegroundWindow(hwnd):
             raise ToolError(f"Windows non mi lascia portare davanti «{name}».")
         return f"«{name}» è in primo piano"
+    if action in ("left", "right"):
+        area = wintypes.RECT()
+        user32.SystemParametersInfoW(0x30, 0, ctypes.byref(area), 0)
+        half = (area.right - area.left) // 2
+        user32.ShowWindow(hwnd, 9)
+        user32.SetWindowPos(wintypes.HWND(hwnd), None, area.left + (half if action == "right" else 0), area.top, half, area.bottom - area.top, 0x40)
+        return f"«{name}» a {'destra' if action == 'right' else 'sinistra'}"
     user32.ShowWindow(hwnd, 6 if action == "minimize" else 3)
     return f"«{name}» {'ridotta a icona' if action == 'minimize' else 'ingrandita'}"
 

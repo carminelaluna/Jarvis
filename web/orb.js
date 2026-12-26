@@ -11,21 +11,27 @@ const MOODS = {
 const QUIET = new Set(['offline', 'asleep', 'waiting', 'ready']);
 const rad = (deg) => (deg * Math.PI) / 180;
 
-export function createOrb(canvas) {
+export function createOrb(canvas, dial) {
   const ctx = canvas.getContext('2d');
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
   const gauges = { cpu: 0, ram: 0, battery: 0 }, shown = { cpu: 0, ram: 0, battery: 0 };
-  let mood = 'offline', level = () => 0, spectrum = () => [], pulses = [], born = 0, size = 0, w = 0, h = 0;
+  let mood = 'offline', level = () => 0, spectrum = () => [], pulses = [], born = 0, size = 0, w = 0, h = 0, cx = 0, cy = 0;
+  let links = () => [], spokes = 0, label = '', faded = 0, near = false, flow = 0;
   let color = [...DIM], spin = .05, base = .4, loud = 0, angle = 0, last = 0, tint = '', cold = '';
   const heights = new Float32Array(90);
 
-  new ResizeObserver(() => {
+  // La tela copre tutta la finestra; il posto degli anelli lo decide la pagina, con il pulsante rotondo dial.
+  const watch = new ResizeObserver(() => {
     const dpr = Math.min(devicePixelRatio || 1, 2);
     w = canvas.clientWidth; h = canvas.clientHeight;
     canvas.width = w * dpr; canvas.height = h * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    size = Math.max(0, Math.min(w, h) / 2 - 10);
-  }).observe(canvas);
+    const box = canvas.getBoundingClientRect(), d = dial.getBoundingClientRect();
+    cx = d.left + d.width / 2 - box.left; cy = d.top + d.height / 2 - box.top;
+    size = Math.max(0, d.width / 2 - 8);
+  });
+  watch.observe(canvas); watch.observe(dial);
+  dial.addEventListener('pointerenter', () => { near = true; }); dial.addEventListener('pointerleave', () => { near = false; });
 
   // Raggi e spessori sono frazioni del raggio esterno, angoli in gradi: 0 a destra, poi in senso orario.
   const px = (v) => Math.max(1, v * size);
@@ -131,7 +137,7 @@ export function createOrb(canvas) {
     arc(.403, 0, 360, .006, .8, '225,255,252');
   }
   function name() {
-    const text = 'J.A.R.V.I.S', px = size * .098;
+    const text = label || 'J.A.R.V.I.S', px = size * .098;
     ctx.font = `600 ${px}px Bahnschrift, "Segoe UI", sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillStyle = `rgba(${mood === 'confirm' ? tint : '172,212,232'},${.35 + base * .6})`;
     ctx.fillText(text, 0, size * .006);
@@ -147,6 +153,30 @@ export function createOrb(canvas) {
     ctx.globalAlpha = 1;
   }
 
+  // Un filo sottile lega ogni pannello agli anelli, con un punto di luce che lo percorre.
+  function drawLinks() {
+    const box = canvas.getBoundingClientRect();
+    for (const p of links()) {
+      const toRight = (p.left + p.right) / 2 > box.left + cx, ex = (toRight ? p.left : p.right) - box.left - cx, ey = p.y - box.top - cy;
+      if (Math.hypot(ex, ey) < size * 1.02 || (toRight ? ex < 0 : ex > 0)) continue;
+      const bend = ex - (toRight ? 1 : -1) * 16, a = Math.atan2(ey, bend), sx = Math.cos(a) * size * 1.01, sy = Math.sin(a) * size * 1.01;
+      ctx.strokeStyle = `rgba(${tint},${.5 * base})`; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(bend, ey); ctx.lineTo(ex, ey); ctx.stroke();
+      ctx.fillStyle = `rgba(${tint},${base})`;
+      ctx.beginPath(); ctx.arc(sx, sy, 3.2, 0, 7); ctx.fill(); ctx.fillRect(ex - 2.5, ey - 2.5, 5, 5);
+      if (calm.matches) continue;
+      const t = (flow + Math.abs(ey) / 400) % 1;
+      ctx.beginPath(); ctx.arc(sx + (bend - sx) * t, sy + (ey - sy) * t, 2, 0, 7); ctx.fill();
+    }
+  }
+  function drawSpokes() {
+    ctx.strokeStyle = `rgba(${tint},${.55 * faded})`; ctx.lineWidth = 1.2;
+    for (let i = 0; i < spokes; i++) {
+      const a = (i / spokes) * 2 * Math.PI - Math.PI / 2;
+      ctx.beginPath(); ctx.moveTo(Math.cos(a) * size * .45, Math.sin(a) * size * .45); ctx.lineTo(Math.cos(a) * size * .66, Math.sin(a) * size * .66); ctx.stroke();
+    }
+  }
+
   function frame(now) {
     requestAnimationFrame(frame);
     // A riposo bastano 30 immagini al secondo: la finestra resta aperta tutto il giorno.
@@ -158,7 +188,8 @@ export function createOrb(canvas) {
     const m = MOODS[mood], ease = 1 - Math.exp(-dt * 6);
     color = color.map((c, i) => c + (m.color[i] - c) * ease);
     spin += ((calm.matches ? 0 : m.spin) - spin) * ease;
-    base += (m.base - base) * ease;
+    base += (Math.min(1, m.base + (near ? .2 : 0)) - base) * ease;
+    faded += ((spokes ? 1 : 0) - faded) * (1 - Math.exp(-dt * 12)); flow = (flow + dt * .35) % 1;
     loud += (Math.min(1, level() * 3.2) - loud) * (1 - Math.exp(-dt * 16));
     angle += spin * dt;
     for (const k in shown) shown[k] += (gauges[k] - shown[k]) * ease;
@@ -166,12 +197,15 @@ export function createOrb(canvas) {
     if (size < 40) return;
     tint = color.map(Math.round).join();
     cold = color.map((c, i) => Math.round(c * .45 + (mood === 'confirm' ? c : ICE[i]) * .55)).join();
-    ctx.save(); ctx.translate(w / 2, h / 2);
+    ctx.save(); ctx.translate(cx, cy);
+    const rest = 1 - faded * .82;       // col menu aperto gli anelli interni lasciano il posto alle voci
     layer(0, wake(0), core); layer(0, wake(0), name);
-    layer(0, wake(.25), ruler); layer(0, wake(.4), data);
-    layer(-.5, wake(.55), fourth); layer(0, wake(.6), frameLine);
-    layer(.7, wake(.75), third); layer(-.9, wake(.9), squares);
-    layer(-.35, wake(.95), second); layer(1, wake(1.1), outer);
+    layer(0, wake(.25) * rest, ruler); layer(0, wake(.4) * rest, data);
+    layer(-.5, wake(.55) * rest, fourth); layer(0, wake(.6) * rest, frameLine);
+    layer(.7, wake(.75) * rest, third); layer(-.9, wake(.9) * rest, squares);
+    layer(-.35, wake(.95) * rest, second); layer(1, wake(1.1), outer);
+    if (faded > .02) drawSpokes();
+    drawLinks();
     drawPulses(dt);
     ctx.restore();
   }
@@ -179,6 +213,8 @@ export function createOrb(canvas) {
   return {
     spectrum(fn) { spectrum = fn; },
     pulse(bad) { if (!calm.matches) pulses.push({ age: 0, bad }); },
+    links(fn) { links = fn; },
+    menu(count, text) { spokes = count; label = text; },
     mood(value) { mood = value; },
     level(fn) { level = fn; },
     gauges(values) { Object.assign(gauges, values); },

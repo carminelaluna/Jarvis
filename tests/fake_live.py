@@ -103,4 +103,5 @@ if __name__ == "__main__":
     config = Config(folder / ".env")
     config.values["GEMINI_API_KEY"] = "finta"
     config.values["JARVIS_CITY"] = "Bologna"
+    config.values["JARVIS_FRAMES"] = config.values["JARVIS_DUCK"] = config.values["JARVIS_ALERTS"] = "0"
     uvicorn.run(create_app(config, "prova", 8766, FakeGoogle(), folder), host="127.0.0.1", port=8766)

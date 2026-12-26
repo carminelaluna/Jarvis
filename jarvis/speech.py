@@ -44,10 +44,10 @@ VOICES = {"it": ("im_nicola", "it", 1.05), "en": ("bm_george", "en-gb", 1.0), "e
           "fr": ("ff_siwis", "fr-fr", 1.0), "pt": ("pm_alex", "pt-br", 1.0)}
 
 
-def download(report: Callable[[str], None]) -> None:
+def download(report: Callable[[str], None], only: str = "") -> None:
     """Scarica i modelli mancanti. Un file entra in uso solo se l'impronta è quella attesa."""
     missing = [n for n, (_, size, _) in FILES.items()
-               if not (MODELS / n).exists() or (MODELS / n).stat().st_size != size]
+               if n.startswith(only) and not (MODELS / n).exists() or n.startswith(only) and (MODELS / n).stat().st_size != size]
     total, got, shown = sum(FILES[n][1] for n in missing), 0, -1
     for name in missing:
         url, _, expected = FILES[name]
@@ -68,19 +68,22 @@ def download(report: Callable[[str], None]) -> None:
         os.replace(part, target)
 
 
+def _load_ears():
+    import onnx_asr
+    import onnxruntime
+    options = onnxruntime.SessionOptions()
+    options.intra_op_num_threads = options.inter_op_num_threads = 1     # un calcolo minuscolo, trenta volte al secondo
+    vad = onnxruntime.InferenceSession(str(MODELS / "parakeet/silero_vad.onnx"), options, providers=["CPUExecutionProvider"])
+    ears = onnx_asr.load_model("nemo-parakeet-tdt-0.6b-v3", MODELS / "parakeet", quantization="int8", providers=["CPUExecutionProvider"])
+    return vad, ears
+
+
 class Engine:
     """Ascolto e voce, caricati una volta sola."""
 
     def __init__(self):
-        import onnx_asr
-        import onnxruntime
         from kokoro_onnx import Kokoro
-        options = onnxruntime.SessionOptions()
-        options.intra_op_num_threads = options.inter_op_num_threads = 1     # un calcolo minuscolo, trenta volte al secondo
-        self.vad = onnxruntime.InferenceSession(str(MODELS / "parakeet/silero_vad.onnx"), options,
-                                                providers=["CPUExecutionProvider"])
-        self.ears = onnx_asr.load_model("nemo-parakeet-tdt-0.6b-v3", MODELS / "parakeet", quantization="int8",
-                                        providers=["CPUExecutionProvider"])
+        self.vad, self.ears = _ears or _load_ears()
         self.kokoro = Kokoro(str(MODELS / "kokoro/kokoro-v1.0.onnx"), str(MODELS / "kokoro/voices-v1.0.bin"))
         # Il primo uso è il più lento: meglio adesso che nella prima risposta.
         self.speak("Pronto.", "it")
@@ -96,6 +99,7 @@ class Engine:
 
 
 _engine: Engine | None = None
+_ears: tuple | None = None
 _lock = threading.Lock()
 
 
@@ -107,6 +111,20 @@ def load(report: Callable[[str], None]) -> Engine:
             report("Preparo ascolto e voce")
             _engine = Engine()
         return _engine
+
+
+def load_ears(report: Callable[[str], None]):
+    """Solo l'ascolto, per la dettatura: il rilevatore di voce e la funzione che trascrive."""
+    global _ears
+    with _lock:
+        if _engine is not None:
+            return _engine.vad, _engine.listen
+        if _ears is None:
+            download(report, "parakeet/")
+            report("Preparo l'ascolto")
+            _ears = _load_ears()
+        ears = _ears[1]
+        return _ears[0], lambda samples: ears.recognize(samples).strip()
 
 
 class Turns:

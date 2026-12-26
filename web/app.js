@@ -1,6 +1,7 @@
 import { createOrb } from './orb.js';
 import { instruments, showWeather } from './instruments.js';
 import { createPanels } from './panels.js';
+import { createMenu } from './menu.js';
 
 const $ = (s) => document.querySelector(s);
 const token = new URLSearchParams(location.search).get('t') || sessionStorage.getItem('t') || '';
@@ -9,10 +10,10 @@ history.replaceState(null, '', '/');
 
 const STATUS = {
   offline: 'Non collegato', asleep: 'A riposo', waiting: 'Di’ «Jarvis» quando vuoi', connecting: 'Mi collego', reconnecting: 'Collegamento caduto, riprovo',
-  listening: 'In ascolto', thinking: 'Ci lavoro', speaking: 'Parla', ready: 'Pronto', confirm: 'Aspetta la tua conferma',
+  listening: 'In ascolto', thinking: 'Ci lavoro', speaking: 'Parla', ready: 'Pronto', confirm: 'Aspetta la tua conferma', dictation: 'Dettatura: scrivo nel programma aperto',
 };
-const orb = createOrb($('#orb'));
-let ws, hasKey = false, saved = null, server = 'asleep', micOn = false, wakeOn = false, thinking = false, retry = 500;
+const orb = createOrb($('#orb'), $('#core'));
+let ws, hasKey = false, saved = null, server = 'asleep', micOn = false, wakeOn = false, dictating = false, thinking = false, retry = 500;
 
 // ---------- Audio
 
@@ -44,7 +45,7 @@ async function startMic() {
   await ctx.audioWorklet.addModule('mic-worklet.js');
   const source = ctx.createMediaStreamSource(stream), node = new AudioWorkletNode(ctx, 'mic'), meter = ctx.createAnalyser();
   source.connect(meter); source.connect(node);
-  node.port.onmessage = (e) => { if ((micOn || wakeOn) && ws?.readyState === 1) ws.send(e.data); };
+  node.port.onmessage = (e) => { if ((micOn || wakeOn || dictating) && ws?.readyState === 1) ws.send(e.data); };
   stream.getAudioTracks()[0].onended = () => { mic?.ctx.close(); mic = null; note('Il microfono è stato scollegato.', true); send({ type: 'mic', on: false }); };
   mic = { stream, ctx, meter };
 }
@@ -80,13 +81,13 @@ function volume(meter) {
 }
 const bins = new Uint8Array(128);
 orb.spectrum(() => {
-  const meter = playing.size ? outMeter : micOn || wakeOn ? mic?.meter : null;
+  const meter = playing.size ? outMeter : micOn || wakeOn || dictating ? mic?.meter : null;
   if (!meter) return bins.fill(0);
   meter.fftSize = 1024; meter.smoothingTimeConstant = .7;
   meter.getByteFrequencyData(bins);
   return bins;
 });
-orb.level(() => playing.size ? volume(outMeter) : micOn ? volume(mic?.meter) : 0);
+orb.level(() => playing.size ? volume(outMeter) : micOn || dictating ? volume(mic?.meter) : 0);
 
 // ---------- Schermata
 
@@ -94,8 +95,8 @@ function render() {
   const mood = $('#confirms').children.length ? 'confirm'
     : playing.size ? 'speaking'
     : server === 'offline' || server === 'connecting' || server === 'reconnecting' ? server
-    : thinking ? 'thinking' : micOn ? 'listening' : wakeOn && mic ? 'waiting' : server;
-  orb.mood({ connecting: 'thinking', reconnecting: 'thinking' }[mood] || mood);
+    : dictating ? 'dictation' : thinking ? 'thinking' : micOn ? 'listening' : wakeOn && mic ? 'waiting' : server;
+  orb.mood({ dictation: 'listening', connecting: 'thinking', reconnecting: 'thinking' }[mood] || mood);
   const text = STATUS[mood] || '';
   if ($('#status').textContent !== text) $('#status').textContent = text;
 }
@@ -126,7 +127,14 @@ function action({ label, status, text }) {
   li.querySelector('.how').textContent = HOW[status];
   li.querySelector('pre').textContent = text; li.querySelector('pre').hidden = !text;
 }
-function note(text, bad = false) { action({ label: bad ? 'Problema' : 'Avviso', status: bad ? 'error' : 'done', text }); }
+function note(text, bad = false) { action({ label: bad ? 'Problema' : 'Avviso', status: bad ? 'error' : 'done', text }); toast(text, bad); }
+// L'elenco delle attività può essere coperto dai pannelli: quello che conta passa anche qui davanti, per qualche secondo.
+function toast(text, bad = false) {
+  const p = document.createElement('p');
+  p.textContent = text; p.className = bad ? 'bad' : '';
+  $('#notices').append(p); if ($('#notices').children.length > 3) $('#notices').firstChild.remove();
+  setTimeout(() => p.remove(), bad ? 14000 : 8000);
+}
 
 function confirmCard({ id, label, text }) {
   const box = document.createElement('section');
@@ -155,23 +163,55 @@ function tone(notes, loud) {
 // ---------- Collegamento
 
 const send = (msg) => { if (ws?.readyState === 1) ws.send(JSON.stringify(msg)); };
-const panels = createPanels((msg) => send(msg));
+let menu = null;
+const panels = createPanels((msg) => send(msg), () => menu?.refresh());
+orb.links(panels.links);
+const use = (tool, args) => send({ type: 'use', tool, args });
+const isOn = (id) => $(id).getAttribute('aria-checked') === 'true';
+const pref = (name, text) => ({ text, on: !!saved?.prefs[name], run: () => use('preference', { name, on: !saved.prefs[name] }) });
+menu = createMenu({ orb, levels: {
+  main: () => [
+    { text: micOn ? 'Fine conversazione' : 'Parla', run: toggleMic },
+    { text: 'Pannelli', to: 'panels' },
+    { text: 'Routine', run: () => panels.show('routine') },
+    { text: dictating ? 'Fine dettatura' : 'Dettatura', run: () => use('dictation', { on: !dictating }) },
+    { text: 'Browser', run: () => use('browser', { action: 'new_tab' }) },
+    { text: 'Aspetto', to: 'look' },
+    { text: 'Carattere', to: 'style' },
+    { text: 'Impostazioni', run: () => openSettings() },
+  ],
+  panels: panels.items,
+  look: () => [pref('frames', 'Cornici su tutte le finestre'), { text: 'Colori in tutto Windows', on: isOn('#theme'), run: () => $('#theme').click() },
+    { text: 'Rimetti in ordine i pannelli', run: panels.tidy },
+    { text: document.fullscreenElement ? 'Esci da schermo intero' : 'Schermo intero', run: () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen() }],
+  style: () => ['maggiordomo', 'conciso', 'sarcastico', 'amichevole'].map((style) => ({ text: style[0].toUpperCase() + style.slice(1), on: saved?.style === style, run: () => use('personality', { style }) })),
+} });
 const on = {
   panel(m) { panels.panel(m); },
   panel_closed(m) { panels.closed(m.name); },
-  settings(m) { useSettings(m); if (!hasKey) openSettings(); },
+  settings(m) {
+    // Con la finestra delle impostazioni aperta non si tocca quello che la persona sta scrivendo.
+    if ($('#settings').open) { saved = m; hasKey = m.has_key; showPrefs(); } else useSettings(m);
+    menu.refresh(); if (!hasKey) openSettings();
+  },
+  dictation(m) {
+    dictating = m.on;
+    if (dictating) { hush(); if (!mic) openMic().then((ok) => { if (!ok) use('dictation', { on: false }); }); } else if (!micOn && !wakeOn) stopMic();
+    menu.refresh();
+  },
+  alert(m) { tone([587, 784], .08); note(m.text); },
   status(m) {
     server = m.value; if (server !== 'ready') thinking = false;
     if (server === 'ready') $('#log .progress') && action({ label: $('#log .progress').dataset.label, status: 'done', text: 'Pronto' });
   },
   mic(m) {
-    micOn = m.on; if (!micOn && !wakeOn) stopMic();
+    micOn = m.on; if (!micOn && !wakeOn && !dictating) stopMic();
     $('#mic').setAttribute('aria-pressed', micOn);
     $('#mic span').textContent = micOn ? 'Fine conversazione' : 'Parla con Jarvis';
   },
   wake_word(m) {
     wakeOn = m.on; $('#wake').setAttribute('aria-checked', wakeOn);
-    if (wakeOn && !mic) openMic().then(render); else if (!wakeOn && !micOn) stopMic();
+    if (wakeOn && !mic) openMic().then(render); else if (!wakeOn && !micOn && !dictating) stopMic();
   },
   woken() { hush(); tone([740], .06); fresh = { user: true, jarvis: true }; },
   caption(m) { caption(m.who, m.text); },
@@ -182,13 +222,13 @@ const on = {
   action(m) { action(m); if (m.status === 'done' || m.status === 'error') orb.pulse(m.status === 'error'); },
   confirm: confirmCard,
   confirm_closed(m) { document.getElementById('c' + m.id)?.remove(); },
-  reminder(m) { tone([660, 880], .12); action({ label: 'Promemoria', status: 'done', text: m.text }); },
+  reminder(m) { tone([660, 880], .12); action({ label: 'Promemoria', status: 'done', text: m.text }); toast(m.text); },
   notice(m) { note(m.text); },
   error(m) { thinking = false; note(m.text, true); if (m.need_key) openSettings(m.text); },
   hotkey() { toggleMic(); },
   telemetry(m) {
     instruments(m);
-    $('#theme').setAttribute('aria-checked', m.theme);
+    if (isOn('#theme') !== m.theme) { $('#theme').setAttribute('aria-checked', m.theme); menu.refresh(); }
     for (const k of ['cpu', 'ram', 'battery']) {
       const li = $(`[data-gauge=${k}]`);
       li.hidden = m[k] === null;
@@ -209,7 +249,7 @@ function connect() {
     if (msg.type !== 'telemetry') render();
   };
   ws.onclose = () => {
-    server = 'offline'; wakeOn = false; on.mic({ on: false }); hush(); render();
+    server = 'offline'; wakeOn = dictating = false; on.mic({ on: false }); hush(); render();
     setTimeout(connect, retry); retry = Math.min(retry * 2, 8000);
   };
 }
@@ -235,7 +275,20 @@ const ABOUT = {
   claude: { company: 'Anthropic', where: 'platform.claude.com/settings/keys', what: 'Ascolto e voce girano sul computer: la prima volta scarica circa 1 GB. Si paga a consumo.',
     privacy: 'La tua voce non esce dal computer: ad Anthropic va solo il testo.' },
 };
-function useSettings(m) { saved = m; hasKey = m.has_key; $('#city').value = m.city; $('#provider').value = m.provider; showProvider(); }
+function useSettings(m) { saved = m; hasKey = m.has_key; $('#city').value = m.city; $('#provider').value = m.provider; showProvider(); showPrefs(); }
+const PREFS = [['alerts', 'Avvisi spontanei e buongiorno'], ['duck', 'Abbassa musica e video mentre parliamo'], ['frames', 'Cornice turchese su tutte le finestre'],
+  ['diary', 'Ricorda le conversazioni passate', 'Restano su questo computer. All’inizio di una nuova conversazione le ultime vanno al cervello che usi. Spegnendolo si cancellano.'],
+  ['clipboard', 'Cronologia dei testi copiati', 'Solo in memoria: sparisce chiudendo Jarvis.']];
+function showPrefs() {
+  if (!$('#prefs').children.length) for (const [name, text, hint] of PREFS) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'quiet'; b.textContent = text; b.dataset.pref = name; b.setAttribute('role', 'switch');
+    b.onclick = () => use('preference', { name, on: !saved.prefs[name] });
+    $('#prefs').append(b);
+    if (hint) { const p = document.createElement('p'); p.className = 'hint'; p.textContent = hint; $('#prefs').append(p); }
+  }
+  for (const b of $('#prefs').querySelectorAll('button')) b.setAttribute('aria-checked', saved.prefs[b.dataset.pref]);
+}
 function showProvider() {
   const id = $('#provider').value, about = ABOUT[id], { has_key, voices, voice } = saved.providers[id];
   $('#provider-hint').textContent = about.what;

@@ -7,14 +7,14 @@ from datetime import datetime
 
 from ..registry import ToolError, tool
 
-NAMES = ["agenda", "note", "meteo", "programmi", "finestre", "dischi", "musica", "file", "notizie", "mappa"]
+NAMES = ["agenda", "note", "meteo", "programmi", "finestre", "dischi", "musica", "file", "notizie", "mappa", "routine", "appunti"]
 
 
 @tool("panel", "Pannello", "Mostra, ingrandisce o chiude un pannello nella finestra di Jarvis. Usalo quando la persona dice "
       "mostra, fammi vedere, apri o chiudi seguito da una di queste cose. Restituisce anche i dati mostrati.",
       {"action": {"type": "string", "enum": ["show", "enlarge", "close", "close_all"]},
        "name": {"type": "string", "enum": NAMES, "description": "agenda = promemoria e timer, programmi = processi pesanti, "
-                                                                "musica = brano in riproduzione, file = recenti o cercati"},
+                                                                "musica = brano in riproduzione, appunti = testi copiati, file = recenti o cercati"},
        "about": {"type": "string", "description": "mappa: luogo. meteo: città. file: parole da cercare. "
                                                   "notizie: mondo, economia, sport, tecnologia, cultura, inglese"}},
       ["action"], timeout=30)

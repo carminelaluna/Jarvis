@@ -33,6 +33,13 @@ class Context:
     notes: Any = None
     panels: Any = None
     browser: Any = None
+    routines: Any = None
+    call: Callable[[str, dict], dict] | None = None     # usa un altro strumento, con le sue conferme
+    watches: list[dict] = field(default_factory=list)
+    clips: Any = None
+    dictate: Callable[[bool], None] | None = None
+    restyle: Callable[[str], None] | None = None
+    prefer: Callable[[str, bool], None] | None = None
     undo: list[tuple[str, Callable[[], None]]] = field(default_factory=list)
 
 

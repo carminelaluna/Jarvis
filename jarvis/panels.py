@@ -25,11 +25,20 @@ WEB = {"User-Agent": "JarvisDesktop/1.0"}
 
 
 def agenda(ctx, arg):
-    return {"items": sorted(ctx.reminders.all(), key=lambda r: r["at"])}
+    return {"items": sorted(ctx.reminders.all(), key=lambda r: r["at"]), "watching": [{"id": w["id"], "label": w["label"]} for w in ctx.watches]}
 
 
 def notes(ctx, arg):
     return {"items": ctx.notes.all()}
+
+
+def routines(ctx, arg):
+    from .tools.routines import describe
+    return {"items": [{"name": r["name"], "steps": [describe(s) for s in r["steps"]]} for r in ctx.routines.all()]}
+
+
+def clips(ctx, arg):
+    return {"on": ctx.clips.on, "items": [{**c, "text": c["text"][:300]} for c in ctx.clips.items]}
 
 
 def forecast(ctx, arg):
@@ -187,7 +196,8 @@ PANELS = {
     "meteo": Panel("Meteo", forecast, 1800), "programmi": Panel("Programmi", processes, 5),
     "finestre": Panel("Finestre aperte", windows, 2), "dischi": Panel("Dischi e rete", disks, 30),
     "musica": Panel("In riproduzione", music, 2), "file": Panel("File", recent), "notizie": Panel("Notizie", news, 900),
-    "mappa": Panel("Mappa", where),
+    "mappa": Panel("Mappa", where), "routine": Panel("Routine", routines, 2),
+    "appunti": Panel("Appunti", clips, 1),
 }
 
 

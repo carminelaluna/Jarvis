@@ -2,7 +2,8 @@
 import { weatherIcon } from './instruments.js';
 
 const NAMES = [['agenda', 'Promemoria'], ['note', 'Note'], ['meteo', 'Meteo'], ['notizie', 'Notizie'], ['mappa', 'Mappa'],
-  ['musica', 'Musica'], ['file', 'File'], ['finestre', 'Finestre'], ['programmi', 'Programmi'], ['dischi', 'Dischi']];
+  ['musica', 'Musica'], ['file', 'File'], ['finestre', 'Finestre'], ['programmi', 'Programmi'], ['dischi', 'Dischi'],
+  ['routine', 'Routine'], ['appunti', 'Appunti']];
 
 // Tutto passa da textContent: titoli di notizie, file e finestre non possono diventare codice.
 function el(tag, props = {}, ...children) {
@@ -27,8 +28,13 @@ const day = (d, today = 'oggi') => {
 const time = (d) => new Date(d).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
 const minutes = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
-export function createPanels(send) {
-  const deck = document.querySelector('#deck'), menu = document.querySelector('#panels-menu'), open = new Map();
+// Dove la persona ha trascinato i pannelli: in frazioni della finestra, così vale a ogni misura.
+const places = JSON.parse(localStorage.getItem('places') || '{}');
+const keepPlaces = () => localStorage.setItem('places', JSON.stringify(places));
+
+export function createPanels(send, changed) {
+  const deck = document.querySelector('#deck'), [left, right] = deck.children, open = new Map();
+  const calm = matchMedia('(prefers-reduced-motion: reduce)'), narrow = matchMedia('(max-width: 1040px)');
   const use = (tool, args) => send({ type: 'use', tool, args });
   const show = (name, about = '', big = false) => send({ type: 'panel', name, on: true, about, big });
   const close = (name) => send({ type: 'panel', name, on: false });
@@ -46,8 +52,17 @@ export function createPanels(send) {
       .map(([about, text]) => button(text, () => show('notizie', about, open.get('notizie').big)))),
   };
   const DRAW = {
-    agenda: (d) => list(d.items, (r) => [el('span', { cls: 'main' }, r.text), el('span', { cls: 'fine' }, `${day(r.at)}, ${time(r.at)}`),
+    agenda: (d) => el('div', { cls: 'stack' }, list(d.items, (r) => [el('span', { cls: 'main' }, r.text), el('span', { cls: 'fine' }, `${day(r.at)}, ${time(r.at)}`),
       button('Togli', () => use('reminder', { action: 'cancel', id: r.id }), { 'aria-label': `Togli ${r.text}` })], 'Nessun promemoria. Di’ «ricordami di…» oppure «timer di dieci minuti».'),
+      d.watching.length ? el('div', {}, el('p', { cls: 'fine' }, 'Ti avviso'), list(d.watching, (w) => [el('span', { cls: 'main' }, w.label),
+        button('Smetti', () => use('watch', { action: 'cancel', id: w.id }), { 'aria-label': `Non avvisarmi ${w.label}` })])) : null),
+    routine: (d) => list(d.items, (r) => [el('div', { cls: 'main' }, el('b', {}, r.name), el('p', { cls: 'fine' }, r.steps.join(', '))),
+      button('Avvia', () => use('routine', { action: 'run', name: r.name }), { 'aria-label': `Avvia ${r.name}` }),
+      button('Togli', () => use('routine', { action: 'remove', name: r.name }), { 'aria-label': `Togli ${r.name}` })],
+      'Ancora nessuna. Di’ per esempio «crea la modalità lavoro: apri Word e Spotify e metti il volume al 30».'),
+    appunti: (d) => !d.on ? el('div', { cls: 'stack' }, empty('Tiene gli ultimi testi copiati finché Jarvis è aperto. Non conserva quello che i gestori di password segnano come riservato.'),
+      button('Accendi', () => use('preference', { name: 'clipboard', on: true })))
+      : list(d.items, (c) => [button(c.text, () => use('clipboard', { action: 'copy', id: c.id }), { cls: 'link clip', title: 'Copia di nuovo' }), el('span', { cls: 'fine' }, time(c.at))], 'Ancora niente. Copia un testo e lo ritrovi qui.'),
     note: (d) => list(d.items, (n) => [
       n.kind === 'todo' ? el('input', { type: 'checkbox', checked: n.done, onchange: () => use('notes', { action: n.done ? 'reopen' : 'done', id: n.id }), 'aria-label': `Fatta: ${n.text}` }) : null,
       el('span', { cls: n.done ? 'main done' : 'main' }, n.text),
@@ -67,7 +82,7 @@ export function createPanels(send) {
     finestre: (d) => list(d.items, (title) => [button(title, () => use('windows', { action: 'focus', title }), { cls: 'link', title: 'Porta davanti' }),
       button('Chiudi', () => use('windows', { action: 'close', title }), { 'aria-label': `Chiudi ${title}` })], 'Nessuna finestra aperta.'),
     dischi: (d) => el('div', { cls: 'stack' }, ...d.items.map((x) => el('div', {}, el('p', { cls: 'pair' }, el('b', {}, x.name), el('span', { cls: 'fine' }, `${x.free} GB liberi su ${x.total}`)), bar(x.percent, `${Math.round(x.percent)}% pieno`))),
-      el('p', { cls: 'pair' }, el('b', {}, 'Rete dall’accensione'), el('span', { cls: 'fine' }, `↓ ${d.down} GB  ↑ ${d.up} GB`.replaceAll('.', ',')))),
+      el('p', { cls: 'pair' }, el('b', {}, 'Rete'), el('span', { cls: 'fine' }, `↓ ${d.down} GB  ↑ ${d.up} GB`.replaceAll('.', ',')))),
     musica(d) {
       const keys = el('div', { cls: 'chips' }, button('Precedente', () => use('media', { action: 'previous' })), button(d.playing ? 'Pausa' : 'Riproduci', () => use('media', { action: 'play_pause' })),
         button('Successivo', () => use('media', { action: 'next' })));
@@ -86,24 +101,64 @@ export function createPanels(send) {
     },
   };
 
-  const toggles = Object.fromEntries(NAMES.map(([name, label]) => {
-    const b = button(label, () => open.has(name) ? close(name) : show(name), { cls: 'toggle', 'aria-pressed': 'false' });
-    menu.append(b); return [name, b];
-  }));
+  // Sposta un pannello trascinandone il titolo; da lì in poi si riapre dove è stato lasciato.
+  function movable(name, box, header) {
+    header.onpointerdown = (e) => {
+      if (e.button || e.target.closest('button') || box.classList.contains('big') || narrow.matches) return;
+      const area = deck.getBoundingClientRect(), from = box.getBoundingClientRect(), dx = e.clientX - from.left, dy = e.clientY - from.top;
+      let moved = false;
+      header.setPointerCapture(e.pointerId);
+      header.onpointermove = (m) => {
+        if (!moved && Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) < 5) return;
+        moved = true; box.classList.add('dragging');
+        const clamp = (v, max) => Math.min(Math.max(0, v), Math.max(0, max));
+        places[name] = { x: clamp(m.clientX - area.left - dx, area.width - from.width) / area.width,
+          y: clamp(m.clientY - area.top - dy, area.height - 60) / area.height, w: from.width / area.width };
+        place(name, box);
+      };
+      header.onpointerup = header.onpointercancel = () => {
+        header.onpointermove = header.onpointerup = header.onpointercancel = null; box.classList.remove('dragging');
+        if (moved) { keepPlaces(); refresh(); } else if (box.classList.contains('folded')) unfold(name);
+      };
+    };
+  }
+  function place(name, box) {
+    const p = places[name];
+    box.classList.toggle('free', !!p);
+    Object.assign(box.style, p ? { left: `${p.x * 100}%`, top: `${p.y * 100}%`, width: `${p.w * 100}%`, maxHeight: `${(1 - p.y) * 100}%` } : { left: '', top: '', width: '', maxHeight: '' });
+  }
+  function unfold(name) { const v = open.get(name); open.delete(name); open.set(name, v); refresh(); }
 
   function build(name, title) {
     const box = el('section', { cls: 'panel', 'aria-label': title }), body = el('div', { cls: 'body' });
-    const grow = button('Ingrandisci', () => { const v = open.get(name); show(name, v.arg, !v.big); });
-    box.append(el('header', {}, el('h2', {}, title), grow, button('Chiudi', () => close(name), { 'aria-label': `Chiudi ${title}` })), body);
+    const grow = button('', () => { const v = open.get(name); if (box.classList.contains('folded')) unfold(name); else show(name, v.arg, !v.big); });
+    const header = el('header', {}, el('h2', {}, title), grow, button('×', () => close(name), { title: 'Chiudi', 'aria-label': `Chiudi ${title}` }));
+    box.append(header, body);
     if (FORMS[name]) box.append(FORMS[name]());
     box.dataset.name = name;
-    deck.append(box);
+    place(name, box); movable(name, box, header);
+    const count = (col) => col.querySelectorAll('.panel:not(.free)').length;
+    (count(right) <= count(left) ? right : left).append(box);
+    if (!calm.matches) box.animate([{ opacity: 0, transform: 'scale(.86)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)' });
     return { box, body, grow };
   }
-  const refresh = () => {
+  function refresh() {
     document.body.classList.toggle('with-panels', open.size > 0); deck.hidden = !open.size;
-    for (const [name, b] of Object.entries(toggles)) b.setAttribute('aria-pressed', open.has(name));
-  };
+    // Se una colonna è piena i pannelli più vecchi si riducono al titolo; un clic li riapre.
+    const room = Math.max(1, Math.floor(deck.clientHeight / 190)), newest = [...open.values()].reverse();
+    for (const [col, side] of [[left, 'left-busy'], [right, 'right-busy']]) {
+      const mine = newest.filter((v) => v.box.parentNode === col && !places[v.box.dataset.name]);
+      document.body.classList.toggle(side, mine.length > 0);
+      mine.forEach((v, i) => v.box.classList.toggle('folded', i >= room && !v.big && !narrow.matches));
+    }
+    for (const [name, v] of open) {
+      if (places[name]) v.box.classList.remove('folded');
+      const [sign, text] = v.box.classList.contains('folded') ? ['+', 'Apri'] : v.big ? ['−', 'Riduci'] : ['□', 'Ingrandisci'];
+      v.grow.textContent = sign; v.grow.title = text; v.grow.setAttribute('aria-label', `${text} ${v.box.getAttribute('aria-label')}`);
+    }
+    changed();
+  }
+  addEventListener('resize', refresh);
 
   return {
     panel(m) {
@@ -112,7 +167,7 @@ export function createPanels(send) {
       if (isNew) { v = build(m.name, m.title); open.set(m.name, v); }
       const grew = m.big && !v.big;
       Object.assign(v, { arg: m.arg, big: m.big });
-      v.box.classList.toggle('big', m.big); v.grow.textContent = m.big ? 'Riduci' : 'Ingrandisci';
+      v.box.classList.toggle('big', m.big);
       const key = JSON.stringify([m.data, m.error]);
       if (key !== v.key) {
         const at = [...v.body.querySelectorAll('button, input')].indexOf(document.activeElement), top = v.body.scrollTop;
@@ -120,10 +175,25 @@ export function createPanels(send) {
         v.key = key; v.body.scrollTop = top;
         if (at >= 0) v.body.querySelectorAll('button, input')[at]?.focus();
       }
-      refresh();
+      if (grew) { open.delete(m.name); open.set(m.name, v); }
+      if (isNew || grew || v.wasBig !== m.big) refresh();
+      v.wasBig = m.big;
       if (isNew || grew) v.box.scrollIntoView({ block: 'nearest' });
     },
-    closed(name) { open.get(name)?.box.remove(); open.delete(name); refresh(); },
+    closed(name) {
+      const box = open.get(name)?.box;
+      open.delete(name); box?.remove(); refresh();
+    },
+    items: () => NAMES.map(([name, text]) => ({ text, on: open.has(name), run: () => open.has(name) ? close(name) : show(name) })),
+    show,
+    tidy() { for (const k of Object.keys(places)) delete places[k]; keepPlaces(); for (const [name, v] of open) place(name, v.box); refresh(); },
+    // Il punto di ogni pannello più vicino agli anelli, per le linee che li collegano.
+    links() {
+      return narrow.matches ? [] : [...open.values()].filter((v) => !v.big).map((v) => {
+        const r = v.box.getBoundingClientRect();
+        return { left: r.left, right: r.right, y: r.top + 22 };
+      });
+    },
     reset() { for (const v of open.values()) v.box.remove(); open.clear(); refresh(); },
   };
 }
