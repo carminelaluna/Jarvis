@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jarvis</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>J.A.R.V.I.S.</h1>
+  <div class="row">
+    <button id="wake" class="quiet" type="button" role="switch" aria-checked="false">Si attiva con «Jarvis»</button>
+    <button id="open-settings" class="quiet" type="button">Impostazioni</button>
+  </div>
+</header>
+
+<main>
+  <aside class="instruments" aria-label="Strumenti">
+    <section class="clock"><p id="time"></p><p id="date"></p></section>
+    <section id="sky" hidden>
+      <svg viewBox="0 0 48 48" aria-hidden="true"></svg>
+      <p><b id="sky-temp"></b> <span id="sky-text"></span></p>
+      <p class="fine" id="sky-more"></p>
+    </section>
+    <section class="trace" data-trace="cpu"><h2>Processore</h2><b></b><canvas aria-hidden="true"></canvas></section>
+    <section class="trace" data-trace="ram"><h2>Memoria</h2><b></b><canvas aria-hidden="true"></canvas></section>
+    <section class="trace" data-trace="net"><h2>Rete</h2><b></b><canvas aria-hidden="true"></canvas></section>
+    <section class="disk"><h2>Disco</h2><b id="disk"></b><div id="cells" aria-hidden="true"></div></section>
+    <section id="next" hidden><h2>Prossimo promemoria</h2><p id="next-text"></p><p id="next-in"></p></section>
+  </aside>
+
+  <section class="stage" aria-label="Jarvis">
+    <canvas id="orb" aria-hidden="true"></canvas>
+    <ul class="gauges" aria-label="Stato del computer">
+      <li data-gauge="cpu">Processore <b>–</b></li>
+      <li data-gauge="ram">Memoria <b>–</b></li>
+      <li data-gauge="battery" hidden>Batteria <b>–</b></li>
+    </ul>
+    <p id="status" role="status">Un momento</p>
+    <div id="caption" aria-live="polite"><p class="heard"></p><p class="spoken"></p></div>
+  </section>
+
+  <aside class="activity" aria-label="Attività">
+    <div id="confirms"></div>
+    <h2>Attività</h2>
+    <p id="empty">Qui compare quello che Jarvis fa sul computer. Prova con «apri il blocco note» o «che tempo fa domani?»</p>
+    <ol id="log"></ol>
+  </aside>
+</main>
+
+<form id="bar" autocomplete="off">
+  <button id="mic" type="button" aria-pressed="false"><span>Parla con Jarvis</span><kbd>Ctrl Alt J</kbd></button>
+  <label class="hidden" for="text">Scrivi a Jarvis</label>
+  <input id="text" maxlength="4000" placeholder="Oppure scrivi qui">
+  <button id="send" type="submit">Invia</button>
+</form>
+
+<dialog id="settings" aria-labelledby="settings-title">
+  <form id="settings-form" method="dialog">
+    <h2 id="settings-title">Impostazioni</h2>
+    <label for="key">Chiave Google Gemini</label>
+    <input id="key" type="password" autocomplete="off" spellcheck="false">
+    <p class="hint" id="key-hint">Si crea gratis su aistudio.google.com/apikey. Resta su questo computer, nel file .env.</p>
+    <label for="city">La tua città</label>
+    <input id="city" placeholder="Per il meteo, es. Bologna">
+    <label for="voice">Voce</label>
+    <select id="voice">
+      <option>Charon</option><option>Orus</option><option>Iapetus</option><option>Algieba</option><option>Schedar</option>
+    </select>
+    <p class="hint">Durante una conversazione la tua voce viene inviata a Google. In attesa della parola «Jarvis» resta su questo computer. Lo schermo solo quando chiedi a Jarvis di guardarlo.</p>
+    <p id="settings-error" role="alert"></p>
+    <div class="row"><button type="button" class="quiet" id="close-settings">Chiudi</button><button type="submit">Salva</button></div>
+  </form>
+</dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>
