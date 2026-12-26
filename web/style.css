@@ -64,7 +64,7 @@ main { display: grid; grid-template-columns: 15.5rem minmax(0, 1fr) 19rem; min-h
 #log .what { font-weight: 600; }
 #log .how { color: var(--muted); font-size: .875rem; white-space: nowrap; }
 #log .error .how { color: var(--alarm); }
-#log .running .how { color: var(--amber); }
+#log .running .how, #log .progress .how { color: var(--amber); }
 #log pre { margin: .125rem 0 0; font: inherit; font-size: .875rem; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .confirm { margin-bottom: 1rem; padding: 1rem; background: var(--panel); border: 2px solid var(--alarm); border-radius: .5rem; }

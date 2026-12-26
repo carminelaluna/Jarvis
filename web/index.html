@@ -60,16 +60,18 @@
 <dialog id="settings" aria-labelledby="settings-title">
   <form id="settings-form" method="dialog">
     <h2 id="settings-title">Impostazioni</h2>
-    <label for="key">Chiave Google Gemini</label>
+    <label for="provider">Cervello</label>
+    <select id="provider">
+      <option value="gemini">Gemini (Google)</option><option value="chatgpt">ChatGPT (OpenAI)</option><option value="claude">Claude (Anthropic)</option>
+    </select>
+    <p class="hint" id="provider-hint"></p>
+    <label for="key" id="key-label">Chiave</label>
     <input id="key" type="password" autocomplete="off" spellcheck="false">
-    <p class="hint" id="key-hint">Si crea gratis su aistudio.google.com/apikey. Resta su questo computer, nel file .env.</p>
+    <p class="hint" id="key-hint"></p>
     <label for="city">La tua città</label>
     <input id="city" placeholder="Per il meteo, es. Bologna">
-    <label for="voice">Voce</label>
-    <select id="voice">
-      <option>Charon</option><option>Orus</option><option>Iapetus</option><option>Algieba</option><option>Schedar</option>
-    </select>
-    <p class="hint">Durante una conversazione la tua voce viene inviata a Google. In attesa della parola «Jarvis» resta su questo computer. Lo schermo solo quando chiedi a Jarvis di guardarlo.</p>
+    <div id="voice-row"><label for="voice">Voce</label><select id="voice"></select></div>
+    <p class="hint" id="privacy-hint"></p>
     <p id="settings-error" role="alert"></p>
     <div class="row"><button type="button" class="quiet" id="close-settings">Chiudi</button><button type="submit">Salva</button></div>
   </form>

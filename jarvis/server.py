@@ -16,6 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from . import tools  # noqa: F401
 from .brain import Brain
 from .config import DATA, PORT, WEB, Config
+from .providers import PROVIDERS
 from .registry import Context, Runner, ToolError
 from .store import JsonList
 from .tools.daily import due, weather_panel
@@ -96,7 +97,7 @@ def create_app(config: Config | None = None, token: str | None = None, port: int
                 # Senza una finestra aperta il promemoria resta in attesa, invece di suonare a vuoto.
                 for item in due(reminders, datetime.now()) if hub.clients else []:
                     hub.emit({"type": "reminder", "text": item["text"]})
-                    if config["GEMINI_API_KEY"]:
+                    if config.has_key:
                         brain.say(f"[SISTEMA] È l'ora di questo promemoria ({item['at']}), avvisa la persona: {item['text']}")
                 if hub.clients:
                     coming = min(reminders.all(), key=lambda r: r["at"], default=None)
@@ -172,21 +173,28 @@ def create_app(config: Config | None = None, token: str | None = None, port: int
         if not allowed(request.headers.get("origin"), request.headers.get("x-jarvis-token")):
             return Response(status_code=403)
         body = await request.json()
-        names = {"key": "GEMINI_API_KEY", "city": "JARVIS_CITY", "voice": "JARVIS_VOICE"}
-        changes = {names[k]: v for k, v in body.items() if k in names and isinstance(v, str)}
-        if not changes.get("GEMINI_API_KEY"):
-            changes.pop("GEMINI_API_KEY", None)     # campo vuoto = tieni la chiave di prima
+        before = config["JARVIS_PROVIDER"]
+        chosen = body.get("provider", before)
+        if chosen not in PROVIDERS:
+            return JSONResponse({"error": "Servizio sconosciuto"}, 400)
+        provider = PROVIDERS[chosen]
+        names = {"key": provider.key, "city": "JARVIS_CITY", "voice": provider.voice}
+        changes = {names[k]: v for k, v in body.items() if names.get(k) and isinstance(v, str)}
+        if not changes.get(provider.key):
+            changes.pop(provider.key, None)     # campo vuoto = tieni la chiave di prima
         try:
-            config.save(**changes)
-            brain.settings_changed()
+            config.save(JARVIS_PROVIDER=chosen, **changes)
+            brain.settings_changed(chosen != before)
             refresh.set()
         except ValueError as e:
             return JSONResponse({"error": str(e)}, 400)
         return public_settings()
 
     def public_settings() -> dict:
-        return {"type": "settings", "has_key": bool(config["GEMINI_API_KEY"]), "city": config["JARVIS_CITY"],
-                "voice": config["JARVIS_VOICE"]}
+        return {"type": "settings", "has_key": config.has_key, "city": config["JARVIS_CITY"],
+                "provider": config["JARVIS_PROVIDER"], "providers": {
+                    name: {"has_key": bool(config[p.key]), "voices": p.voices, "voice": config[p.voice] if p.voice else ""}
+                    for name, p in PROVIDERS.items()}}
 
     @app.websocket("/ws")
     async def socket(ws: WebSocket):

@@ -11,7 +11,7 @@ const STATUS = {
   listening: 'In ascolto', thinking: 'Ci lavoro', speaking: 'Parla', ready: 'Pronto', confirm: 'Aspetta la tua conferma',
 };
 const orb = createOrb($('#orb'));
-let ws, hasKey = false, server = 'asleep', micOn = false, wakeOn = false, thinking = false, retry = 500;
+let ws, hasKey = false, saved = null, server = 'asleep', micOn = false, wakeOn = false, thinking = false, retry = 500;
 
 // ---------- Audio
 
@@ -102,17 +102,18 @@ function render() {
 let fresh = { user: true, jarvis: true };
 function caption(who, text) {
   const box = who === 'user' ? $('.heard') : $('.spoken');
-  if (who === 'user' && fresh.user) $('.spoken').textContent = '';
+  // Con ChatGPT la trascrizione di chi parla può arrivare quando Jarvis sta già rispondendo.
+  if (who === 'user' && fresh.user && fresh.jarvis) $('.spoken').textContent = '';
   if (fresh[who]) { box.textContent = ''; fresh[who] = false; }
   box.textContent = (box.textContent + text).slice(-1200);
   if (who === 'jarvis') fresh.user = true;
   $('#caption').scrollTop = $('#caption').scrollHeight;
 }
 
-const HOW = { running: 'in corso', done: 'fatto', error: 'non riuscito', cancelled: 'annullato' };
+const HOW = { running: 'in corso', progress: 'in corso', done: 'fatto', error: 'non riuscito', cancelled: 'annullato' };
 function action({ label, status, text }) {
   $('#empty').hidden = true;
-  let li = [...$('#log').children].find((n) => n.dataset.label === label && n.className === 'running');
+  let li = [...$('#log').children].find((n) => n.dataset.label === label && /running|progress/.test(n.className));
   if (!li || status === 'running') {
     li = document.createElement('li'); li.dataset.label = label;
     li.innerHTML = '<div class="top"><span class="what"></span><span class="how"></span></div><pre hidden></pre>';
@@ -154,8 +155,11 @@ function tone(notes, loud) {
 
 const send = (msg) => { if (ws?.readyState === 1) ws.send(JSON.stringify(msg)); };
 const on = {
-  settings(m) { hasKey = m.has_key; $('#city').value = m.city; setVoice(m.voice); if (!hasKey) openSettings(); },
-  status(m) { server = m.value; if (server !== 'ready') thinking = false; },
+  settings(m) { useSettings(m); if (!hasKey) openSettings(); },
+  status(m) {
+    server = m.value; if (server !== 'ready') thinking = false;
+    if (server === 'ready') $('#log .progress') && action({ label: $('#log .progress').dataset.label, status: 'done', text: 'Pronto' });
+  },
   mic(m) {
     micOn = m.on; if (!micOn && !wakeOn) stopMic();
     $('#mic').setAttribute('aria-pressed', micOn);
@@ -170,7 +174,7 @@ const on = {
   thinking() { thinking = true; },
   weather: showWeather,
   turn_complete() { thinking = false; fresh.jarvis = fresh.user = true; },
-  interrupted() { hush(); fresh.jarvis = true; },
+  interrupted() { hush(); fresh.jarvis = fresh.user = true; },
   action(m) { action(m); if (m.status === 'done' || m.status === 'error') orb.pulse(m.status === 'error'); },
   confirm: confirmCard,
   confirm_closed(m) { document.getElementById('c' + m.id)?.remove(); },
@@ -218,26 +222,42 @@ $('#bar').onsubmit = (e) => {
   caption('user', text); fresh.user = true; thinking = true; send({ type: 'text', text }); $('#text').value = ''; render();
 };
 
-function setVoice(name) {
-  if (![...$('#voice').options].some((o) => o.value === name)) $('#voice').add(new Option(name));
-  $('#voice').value = name;
+const ABOUT = {
+  gemini: { company: 'Google', where: 'aistudio.google.com/apikey', what: 'Voce in tempo reale. Ha un livello gratuito.',
+    privacy: 'Durante una conversazione la tua voce va a Google.' },
+  chatgpt: { company: 'OpenAI', where: 'platform.openai.com/api-keys', what: 'Voce in tempo reale. Si paga a consumo: l’abbonamento a ChatGPT non comprende questa chiave.',
+    privacy: 'Durante una conversazione la tua voce va a OpenAI.' },
+  claude: { company: 'Anthropic', where: 'platform.claude.com/settings/keys', what: 'Ascolto e voce girano sul computer: la prima volta scarica circa 1 GB. Si paga a consumo.',
+    privacy: 'La tua voce non esce dal computer: ad Anthropic va solo il testo.' },
+};
+function useSettings(m) { saved = m; hasKey = m.has_key; $('#city').value = m.city; $('#provider').value = m.provider; showProvider(); }
+function showProvider() {
+  const id = $('#provider').value, about = ABOUT[id], { has_key, voices, voice } = saved.providers[id];
+  $('#provider-hint').textContent = about.what;
+  $('#key-label').textContent = `Chiave ${about.company}`;
+  $('#key').value = ''; $('#key').placeholder = has_key ? 'Già salvata: lascia vuoto per tenerla' : 'Incolla qui la chiave';
+  $('#key-hint').textContent = `Si crea su ${about.where}. Resta su questo computer, nel file .env.`;
+  $('#privacy-hint').textContent = `${about.privacy} In attesa della parola «Jarvis» l’audio resta sempre qui. Lo schermo viene inviato solo quando chiedi a Jarvis di guardarlo.`;
+  $('#voice').replaceChildren(...[...new Set([...voices, voice])].filter(Boolean).map((v) => new Option(v)));
+  $('#voice').value = voice; $('#voice-row').hidden = !voices.length;
 }
+$('#provider').onchange = () => { showProvider(); $('#settings-error').textContent = ''; };
 function openSettings(problem = '') {
   $('#settings-error').textContent = typeof problem === 'string' ? problem : '';
-  $('#key').placeholder = hasKey ? 'Già salvata: lascia vuoto per tenerla' : 'Incolla qui la chiave';
-  if (!$('#settings').open) $('#settings').showModal();
+  if (saved && !$('#settings').open) { useSettings(saved); $('#settings').showModal(); }
   if (!hasKey) $('#key').focus();
 }
 $('#open-settings').onclick = () => openSettings();
 $('#close-settings').onclick = () => $('#settings').close();
 $('#settings-form').onsubmit = async (e) => {
   e.preventDefault();
-  const body = { key: $('#key').value.trim(), city: $('#city').value.trim(), voice: $('#voice').value };
-  if (!hasKey && !body.key) { $('#settings-error').textContent = 'Incolla la chiave per far parlare Jarvis.'; return $('#key').focus(); }
+  const provider = $('#provider').value;
+  const body = { provider, key: $('#key').value.trim(), city: $('#city').value.trim(), voice: $('#voice').value };
+  if (!saved.providers[provider].has_key && !body.key) { $('#settings-error').textContent = 'Incolla la chiave per far parlare Jarvis.'; return $('#key').focus(); }
   try {
     const r = await fetch('/settings', { method: 'POST', headers: { 'x-jarvis-token': token }, body: JSON.stringify(body) });
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `errore ${r.status}`);
-    hasKey = (await r.json()).has_key; $('#key').value = ''; $('#settings').close(); note('Impostazioni salvate.');
+    useSettings(await r.json()); $('#settings').close(); note('Impostazioni salvate.');
   } catch (err) { $('#settings-error').textContent = `Non salvate: ${err.message}`; }
 };
 

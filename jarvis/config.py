@@ -6,6 +6,8 @@ import os
 import re
 from pathlib import Path
 
+from .providers import PROVIDERS, Provider
+
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
 WEB = ROOT / "web"
@@ -13,12 +15,19 @@ ENV_FILE = ROOT / ".env"
 PORT = 8765
 
 DEFAULTS = {
+    "JARVIS_PROVIDER": "gemini",
     "GEMINI_API_KEY": "",
+    "OPENAI_API_KEY": "",
+    "ANTHROPIC_API_KEY": "",
     "JARVIS_MODEL": "gemini-live-1",
     "JARVIS_VISION_MODEL": "gemini-flash-latest",
     "JARVIS_VOICE": "Charon",
+    "JARVIS_OPENAI_MODEL": "gpt-realtime-2.1-mini",
+    "JARVIS_OPENAI_TEXT_MODEL": "gpt-6.1-terra",
+    "JARVIS_OPENAI_VOICE": "cedar",
+    "JARVIS_CLAUDE_MODEL": "claude-opus-5-6",
     "JARVIS_CITY": "",
-    "JARVIS_GOOGLE_SEARCH": "1",
+    "JARVIS_WEB_SEARCH": "1",
     "JARVIS_WAKE": "1",
 }
 
@@ -30,11 +39,20 @@ class Config:
         if env_file.exists():
             for line in env_file.read_text("utf-8").splitlines():
                 name, sep, value = line.partition("=")
+                name = {"JARVIS_GOOGLE_SEARCH": "JARVIS_WEB_SEARCH"}.get(name.strip(), name)     # nome di prima
                 if sep and name.strip() in DEFAULTS:
                     self.values[name.strip()] = value.strip().strip('"')
 
     def __getitem__(self, name: str) -> str:
         return self.values[name]
+
+    @property
+    def provider(self) -> Provider:
+        return PROVIDERS.get(self["JARVIS_PROVIDER"], PROVIDERS["gemini"])
+
+    @property
+    def has_key(self) -> bool:
+        return bool(self[self.provider.key])
 
     def save(self, **changes: str) -> None:
         for name, value in changes.items():

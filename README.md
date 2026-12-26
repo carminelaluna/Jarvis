@@ -4,17 +4,33 @@ Assistente vocale per Windows ispirato al J.A.R.V.I.S. di Iron Man. Lo chiami pe
 
 ![La finestra di Jarvis: una sfera ambrata al centro, gli strumenti a sinistra e le attività a destra](docs/schermata.png)
 
-> Progetto amatoriale, non collegato a Marvel, Disney o Google.
+> Progetto amatoriale, non collegato a Marvel, Disney, Google, OpenAI o Anthropic.
 
 ## Avviarlo
 
-Servono Windows 10 o 11, [Python 3.11 o 3.12](https://www.python.org/downloads/), Microsoft Edge e una chiave [Google Gemini](https://aistudio.google.com/apikey).
+Servono Windows 10 o 11, [Python 3.11 o 3.12](https://www.python.org/downloads/), Microsoft Edge e la chiave di un servizio a scelta.
 
 1. Scarica la repo e fai doppio clic su `Avvia Jarvis.bat`. La prima volta installa ciò che serve nella cartella stessa e scarica 48 MB.
-2. Incolla la chiave nella finestra che si apre.
+2. Nella finestra che si apre scegli il cervello e incolla la sua chiave.
 3. Consenti il microfono, poi di' «Jarvis» seguito dalla richiesta. In alternativa premi «Parla con Jarvis» o Ctrl+Alt+J.
 
 Chiudendo la finestra, Jarvis si spegne dopo qualche secondo.
+
+## Scegliere il cervello
+
+Si cambia quando vuoi in Impostazioni; ogni servizio tiene la sua chiave. Gli strumenti e le conferme sono gli stessi.
+
+| | Gemini | ChatGPT | Claude |
+|---|---|---|---|
+| Chiave | [Google](https://aistudio.google.com/apikey) | [OpenAI](https://platform.openai.com/api-keys) | [Anthropic](https://platform.claude.com/settings/keys) |
+| Voce | in tempo reale | in tempo reale | sul computer: [Parakeet](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) ascolta, [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) parla |
+| La tua voce va a | Google | OpenAI | nessuno: esce solo il testo |
+| Prontezza | alta | alta | un po' più lento |
+| Da scaricare | niente | niente | circa 1 GB, la prima volta |
+| Modello | `gemini-live-1` | `gpt-realtime-2.1-mini` | `claude-opus-5-6` |
+
+Gli abbonamenti a ChatGPT e Claude sono separati dall'uso con chiave, che si paga a consumo.
+Con Claude, Jarvis parla italiano, inglese, spagnolo, francese e portoghese.
 
 ## Cosa sa fare
 
@@ -22,7 +38,7 @@ Chiudendo la finestra, Jarvis si spegne dopo qualche secondo.
 |---|---|
 | Computer | app, siti, finestre, musica, volume, luminosità, stato, blocco e spegnimento, comandi PowerShell |
 | File | cerca, apre, copia, sposta, rinomina, Cestino, annulla. Solo in Desktop, Documenti, Download, Immagini, Musica, Video |
-| Giornata | ora, meteo, timer e promemoria, briefing, memoria, ricerca Google |
+| Giornata | ora, meteo, timer e promemoria, briefing, memoria, ricerca sul web |
 | Schermo | lo guarda quando glielo chiedi |
 
 **Chiedono sempre un clic su «Conferma»**: Cestino, chiusura di finestre, sospensione, spegnimento, riavvio, comandi PowerShell, apertura di file che possono eseguire programmi. Il modello non può confermare da solo e la voce non basta.
@@ -41,14 +57,19 @@ Gli anelli mostrano dati veri. Dal centro: il nucleo segue la voce, i raggi sono
 ## Privacy e costi
 
 - In attesa della parola «Jarvis» il microfono è aperto, ma l'audio resta sul computer e non viene salvato.
-- A Google vanno: la voce durante una conversazione (più 1,6 secondi prima della parola «Jarvis»), i ricordi salvati, i risultati degli strumenti, lo schermo solo su richiesta.
+- Al servizio scelto vanno: la voce durante una conversazione, più 1,6 secondi prima della parola «Jarvis» (con Claude solo il testo di ciò che dici), i ricordi salvati, i risultati degli strumenti, lo schermo solo su richiesta.
 - La città scelta va a [Open-Meteo](https://open-meteo.com/) per il meteo.
-- Chiave in `.env`, ricordi, promemoria e log in `data/`: solo su questo computer, esclusi da git, non cifrati.
-- L'uso di Gemini segue i prezzi e le condizioni di Google per la tua chiave: [prezzi](https://ai.google.dev/gemini-api/docs/pricing), [condizioni](https://ai.google.dev/gemini-api/terms).
+- Cambiando servizio, la conversazione in corso non passa a quello nuovo. I ricordi salvati sì.
+- Anthropic conserva per 30 giorni le richieste a Claude Opus 5.6. Se un suo filtro rifiuta una richiesta, può rispondere un altro modello Claude.
+- Chiavi in `.env`, ricordi, promemoria e log in `data/`: solo su questo computer, esclusi da git, non cifrati.
+- Prezzi: [Gemini](https://ai.google.dev/gemini-api/docs/pricing), [OpenAI](https://openai.com/api/pricing/), [Claude](https://claude.com/pricing#api).
 
 ## Impostazioni in `.env`
 
-`GEMINI_API_KEY`, `JARVIS_CITY`, `JARVIS_VOICE`, `JARVIS_MODEL`, `JARVIS_VISION_MODEL`, `JARVIS_GOOGLE_SEARCH` e `JARVIS_WAKE` (1 o 0).
+- Comuni: `JARVIS_PROVIDER` (`gemini`, `chatgpt`, `claude`), `JARVIS_CITY`, `JARVIS_WEB_SEARCH` e `JARVIS_WAKE` (1 o 0).
+- Gemini: `GEMINI_API_KEY`, `JARVIS_VOICE`, `JARVIS_MODEL`, `JARVIS_VISION_MODEL`.
+- ChatGPT: `OPENAI_API_KEY`, `JARVIS_OPENAI_VOICE`, `JARVIS_OPENAI_MODEL`, `JARVIS_OPENAI_TEXT_MODEL` (schermo e ricerca).
+- Claude: `ANTHROPIC_API_KEY`, `JARVIS_CLAUDE_MODEL`.
 
 ## Per chi sviluppa
 
@@ -57,9 +78,9 @@ Gli anelli mostrano dati veri. Dal centro: il nucleo segue la voce, i raggi sono
 .venv\Scripts\python -m pytest -q
 ```
 
-`jarvis/brain.py` è la voce, `wake.py` la parola di attivazione, `registry.py` il cancello delle conferme, `tools/` gli strumenti, `web/` la finestra.
-I test usano un Gemini finto (`tests/fake_live.py`): non consumano la chiave. Se qualcosa non va, guarda `data/jarvis.log`.
+`jarvis/brain.py` tiene la conversazione, `gemini.py`, `chatgpt.py` e `claude.py` i collegamenti, `speech.py` ascolto e voce locali, `wake.py` la parola di attivazione, `registry.py` il cancello delle conferme, `tools/` gli strumenti, `web/` la finestra.
+I test usano servizi finti: non consumano le chiavi. Se qualcosa non va, guarda `data/jarvis.log`.
 
 ## Licenza
 
-[MIT](LICENSE).
+[MIT](LICENSE). I modelli scaricati hanno la loro: Parakeet TDT 0.6B v3 di NVIDIA, convertito da istupakov, CC BY 4.0; Kokoro e Vosk Apache 2.0; Silero VAD MIT.

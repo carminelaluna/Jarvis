@@ -181,6 +181,17 @@ def test_impostazioni(web):
     assert web.post("/settings", json={"city": "x\nGEMINI_API_KEY=y"}, headers=head).status_code == 400
 
 
+def test_ogni_servizio_tiene_la_sua_chiave(web):
+    head = {"origin": BASE, "x-jarvis-token": "giusto"}
+    r = web.post("/settings", json={"provider": "claude", "key": "chiave-claude", "voice": "x"}, headers=head)
+    assert r.status_code == 200 and r.json()["provider"] == "claude" and "chiave-claude" not in r.text
+    assert web.config["ANTHROPIC_API_KEY"] == "chiave-claude" and web.config["GEMINI_API_KEY"] == "finta"
+    assert web.config["JARVIS_VOICE"] == "Charon"
+    r = web.post("/settings", json={"provider": "chatgpt"}, headers=head)
+    assert r.json()["has_key"] is False and r.json()["providers"]["gemini"]["has_key"]
+    assert web.post("/settings", json={"provider": "altro"}, headers=head).status_code == 400
+
+
 def test_cambiare_citta_aggiorna_il_pannello(web):
     with web.websocket_connect("/ws?t=giusto", headers={"origin": BASE, "host": "127.0.0.1:8765"}) as ws:
         web.post("/settings", json={"city": "Lecce"}, headers={"origin": BASE, "x-jarvis-token": "giusto"})
