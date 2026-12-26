@@ -6,6 +6,7 @@ import functools
 import pytest
 
 from conftest import *  # noqa: F401,F403
+import fake_chats as chats
 from jarvis import masks as engine
 from jarvis.masks import Masks
 from jarvis.registry import TOOLS, ToolError
@@ -206,3 +207,62 @@ def test_i_clic_della_persona_partono_subito_e_un_testo_cambiato_non_si_sovrascr
                 pass
     assert "cambiato" in event["text"]
     assert ("press", "Elimina") in m.uia.done and not any(d[0] == "write" for d in m.uia.done)
+
+
+# ---------- Discord e Claude
+
+@pytest.fixture
+def chatting(worn, monkeypatch):
+    def make(app, tree):
+        monkeypatch.setattr(FakeUia, "scrolled", lambda s, node, to_end=False: 100.0, raising=False)
+        return worn(app, tree, app.lower())
+    return make
+
+
+def test_discord_dice_chi_parla_e_dove_ci_sono_novita(chatting):
+    v = chatting("Discord", chats.discord(chats.NIGHT)).view
+    assert v["title"] == "#osservazioni · Astrofili"
+    assert [(m["who"], m["when"]) for m in v["messages"]] == [("Vega", "26/12/2026 21:02"), ("Altair", "26/12/2026 21:04"), ("Altair", ""), ("Rigel", "26/12/2026 21:11")]
+    assert "Reply" not in str(v["messages"])
+    rooms, servers = v["places"]
+    assert [r["label"] for r in rooms["rows"] if r["new"]] == ["strumenti", "Vega"]
+    assert [(r["label"], r["new"]) for r in servers["rows"]] == [("Astrofili", True), ("Cucina di quartiere", False)]
+
+
+def test_claude_separa_le_domande_dalle_risposte(chatting):
+    v = chatting("Claude", chats.claude(busy=True)).view
+    assert [m["who"] for m in v["messages"]] == ["Tu", "Claude", "Tu", "Claude"]
+    assert "• Aglio" in v["messages"][1]["text"] and "Copia" not in v["messages"][1]["text"]
+    assert v["messages"][3]["text"].startswith("I pomodori") and v["busy"] and v["older"]
+
+
+@sync
+async def test_un_messaggio_parte_solo_dopo_la_conferma_e_nella_stessa_conversazione(chatting, rig, monkeypatch):
+    m, sent = chatting("Discord", chats.discord(chats.NIGHT, draft="bozza mia")), []
+    monkeypatch.setattr(m, "send", lambda text, to: sent.append((text, to)))
+    assert not (await ask(rig, action="send", text="Arrivo"))["ok"]
+    shown = str([e for e in rig.events if e["type"] == "confirm"][-1])
+    assert "#osservazioni" in shown and "Arrivo" in shown and "bozza mia" in shown and not sent
+    await rig.resolve(next(iter(rig.pending)), True)
+    assert sent == [("Arrivo", "#osservazioni · Astrofili")]
+
+
+@pytest.mark.parametrize("app,tree,text,to", [
+    ("Discord", chats.discord(chats.NIGHT), "ciao", "un'altra"),
+    ("Discord", chats.discord(chats.NIGHT), "/nick re", "#osservazioni · Astrofili"),
+    ("Discord", chats.discord(chats.NIGHT), "a" * 1901, "#osservazioni · Astrofili"),
+    ("Discord", chats.discord(chats.NIGHT), "  ", "#osservazioni · Astrofili"),
+    ("Claude", chats.claude(ask=True), "sì", "Orto sul balcone")])
+def test_invii_rifiutati_prima_di_toccare_la_tastiera(chatting, monkeypatch, app, tree, text, to):
+    m = chatting(app, tree)
+    monkeypatch.setattr(engine.keys, "_send", lambda strokes: pytest.fail("ha usato la tastiera"))
+    with pytest.raises(ToolError):
+        m.send(text, to)
+
+
+@sync
+async def test_i_permessi_di_claude_non_li_da_jarvis(chatting, rig):
+    m = chatting("Claude", chats.claude(ask=True))
+    assert m.view["asks"] and "solo la persona" in m.describe()
+    out = await asyncio.wait_for(ask(rig, action="press", target="Consenti una volta"), 3)
+    assert not out["ok"] and not m.uia.done

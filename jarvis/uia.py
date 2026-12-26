@@ -15,7 +15,8 @@ KINDS = {50000: "button", 50031: "button", 50011: "button", 50005: "link", 50002
          50029: "item", 50024: "item", 50004: "field", 50030: "document", 50003: "combo", 50020: "text", 50015: "slider", 50028: "grid",
          50008: "list", 50037: "titlebar", 50026: "group", 50033: "pane", 50032: "window", 50006: "image", 50014: "scroll"}
 _PROPS = {"type": 30003, "name": 30005, "id": 30000, "enabled": 30010, "rect": 30001, "password": 30019, "value": 30045, "readonly": 30046,
-          "toggled": 30086, "selected": 30079, "has_value": 30043, "can_invoke": 30031, "can_toggle": 30041, "can_select": 30036, "can_expand": 30028}
+          "toggled": 30086, "selected": 30079, "has_value": 30043, "can_invoke": 30031, "can_toggle": 30041, "can_select": 30036, "can_expand": 30028,
+          "role": 30101, "auto": 30011, "css": 30012}
 
 
 @dataclass
@@ -31,6 +32,9 @@ class Node:
     editable: bool = False
     on: bool | None = None
     active: bool = False        # si può premere
+    role: str = ""              # ruolo ARIA, uguale in ogni lingua
+    auto: str = ""
+    css: str = ""
     shown: str = ""             # il testo come l'ha visto la persona nella maschera
     children: list["Node"] = field(default_factory=list)
 
@@ -81,6 +85,8 @@ class Uia:
             work, answer = job
             try:
                 answer.set_result(work(ui, lib))
+            except comtypes.COMError as e:      # l'elemento non c'è più, o l'app si è chiusa
+                answer.set_exception(OSError(e.text or "l'app non risponde"))
             except BaseException as e:
                 answer.set_exception(e)
             del work, answer, job
@@ -102,7 +108,8 @@ class Uia:
                 node = Node(kind, (get["name"] or "").strip(), ".".join(map(str, get["id"] or ())), e, bool(get["enabled"]),
                             tuple(get["rect"] or ()), bool(get["password"]), "" if get["password"] else get["value"] or "",
                             bool(get["has_value"]) and not get["readonly"], on,
-                            bool(get["can_invoke"] or get["can_toggle"] or get["can_select"] or get["can_expand"]))
+                            bool(get["can_invoke"] or get["can_toggle"] or get["can_select"] or get["can_expand"]),
+                            role=get["role"] or "", auto=get["auto"] or "", css=get["css"] or "")
                 kids = e.GetCachedChildren()
                 for i in range(kids.Length if kids else 0):
                     if left[0] <= 0:
@@ -139,6 +146,30 @@ class Uia:
                 raise LookupError("il testo è cambiato")
             box.SetValue(text)
         self.run(do)
+
+    def scrolled(self, node: Node, to_end: bool = False) -> float:
+        """A che punto è il riquadro che scorre attorno all'elemento, da 0 a 100. Con to_end lo porta in fondo."""
+        def do(ui, lib):
+            e = node.raw
+            for _ in range(5):
+                if e and e.GetCurrentPropertyValue(30034):
+                    bar = e.GetCurrentPattern(10004).QueryInterface(lib.IUIAutomationScrollPattern)
+                    if bar.CurrentVerticallyScrollable:
+                        if to_end:
+                            bar.SetScrollPercent(-1, 100)
+                        return bar.CurrentVerticalScrollPercent
+                e = ui.ControlViewWalker.GetParentElement(e) if e else None
+            return 100.0
+        return self.run(do)
+
+    def focus(self, node: Node) -> bool:
+        def do(ui, lib):
+            node.raw.SetFocus()
+            return bool(node.raw.CurrentHasKeyboardFocus)
+        return self.run(do)
+
+    def value(self, node: Node) -> str:
+        return self.run(lambda ui, lib: node.raw.GetCurrentPattern(10002).QueryInterface(lib.IUIAutomationValuePattern).CurrentValue or "")
 
     def text(self, node: Node, limit: int = 6000) -> str:
         def do(ui, lib):

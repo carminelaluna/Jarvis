@@ -192,6 +192,7 @@ export function createPanels(send, changed) {
     },
     items: () => NAMES.map(([name, text]) => ({ text, on: open.has(name), run: () => open.has(name) ? close(name) : show(name) })),
     show,
+    sent(ok) { DRAW.app.sent(ok); const v = open.get('app'); if (v) v.key = ''; },
     tidy() { for (const k of Object.keys(places)) delete places[k]; keepPlaces(); for (const [name, v] of open) place(name, v.box); refresh(); },
     // Il punto di ogni pannello più vicino agli anelli, per le linee che li collegano.
     links() {

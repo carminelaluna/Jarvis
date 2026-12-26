@@ -224,7 +224,8 @@ const on = {
   confirm_closed(m) { document.getElementById('c' + m.id)?.remove(); },
   reminder(m) { tone([660, 880], .12); action({ label: 'Promemoria', status: 'done', text: m.text }); toast(m.text); },
   notice(m) { note(m.text); },
-  error(m) { thinking = false; note(m.text, true); if (m.need_key) openSettings(m.text); },
+  mask_sent() { panels.sent(true); },
+  error(m) { panels.sent(false); thinking = false; note(m.text, true); if (m.need_key) openSettings(m.text); },
   hotkey() { toggleMic(); },
   telemetry(m) {
     instruments(m);

@@ -72,10 +72,14 @@ Le notizie arrivano da ANSA, o dalla BBC se le chiedi in inglese.
 Quando apri un'app, Jarvis ne ridisegna comandi e testi nel suo stile. L'app vera lavora ridotta a icona, o dietro alle altre finestre se da ridotta si addormenta. «Mostra l'app vera» la riporta davanti.
 
 - **Spotify** ha una maschera sua: copertina, comandi, ricerca, libreria e playlist. Se era già aperto senza Jarvis, va riavviato una volta con il pulsante nella maschera. I nomi dei comandi sono riconosciuti in italiano e in inglese.
+- **Discord e Claude** hanno una maschera a due colonne: conversazioni a sinistra, messaggi e casella a destra. «Scrivi a questa chat: arrivo alle nove» parte solo dopo la tua conferma, e solo se la conversazione è ancora quella. Se scrivi tu nella casella, Invio spedisce subito. Per inviare, la finestra vera passa davanti per mezzo secondo, trasparente: in quel momento non scrivere altrove.
+- **I permessi che Claude chiede** li leggi e li dai tu, nella sua finestra. Jarvis non può premerli.
 - **Le altre app** passano da una maschera generica, che legge l'app come fanno i lettori di schermo per non vedenti. Se un'app non espone i suoi comandi resta la finestra vera.
 - **Si aprono sempre come sono** Office, editor di codice, grafica e video, altri browser, terminali, Steam, gestori di password e app di banche.
 - **I tuoi clic partono subito.** Quando preme Jarvis, chiede conferma per inviare, eliminare, pubblicare, installare, sostituire un testo e per i pulsanti che non riconosce. Password, pagamenti e abbonamenti li fai sempre tu.
 - Si spegne in Impostazioni. Per una volta sola: «apri la finestra vera di Spotify».
+
+![La maschera di Discord, con persone inventate](docs/discord.png)
 
 ## Il browser
 
@@ -110,6 +114,7 @@ Il cerchio al centro si gonfia con la voce. I blocchetti attorno sono dati veri:
 - La dettatura gira sul computer con Parakeet: la prima volta scarica circa 660 MB. L'audio non esce.
 - La cronologia dei testi copiati è spenta finché non la accendi. Sta solo in memoria e salta ciò che i gestori di password segnano come riservato. Va al servizio scelto se chiedi a Jarvis di leggerla.
 - Il contenuto di un'app nella maschera va al servizio scelto solo quando chiedi a Jarvis di leggerla o comandarla. Le stringhe che sembrano chiavi di accesso vengono nascoste, ma il riconoscimento non è infallibile.
+- Le chat di Discord contengono parole di altre persone: vanno al servizio scelto solo se chiedi a Jarvis di leggerle.
 - «Avvisami quando» su una pagina web la scarica ogni tre minuti. Accetta solo siti pubblici.
 - La città scelta va a [Open-Meteo](https://open-meteo.com/) per il meteo. I luoghi cercati sulla mappa vanno a [OpenStreetMap](https://www.openstreetmap.org/), solo quando apri quel pannello.
 - Il testo di una pagina va al servizio scelto quando chiedi a Jarvis di leggerla o di agire al suo interno. Anche i dati dei pannelli aperti a voce o scrivendo. Cronologia e accessi del browser restano in `data/browser`.
@@ -132,7 +137,7 @@ Il cerchio al centro si gonfia con la voce. I blocchetti attorno sono dati veri:
 .venv\Scripts\python -m pytest -q
 ```
 
-`jarvis/brain.py` tiene la conversazione, `gemini.py`, `chatgpt.py` e `claude.py` i collegamenti, `speech.py` ascolto e voce locali, `wake.py` la parola di attivazione, `alerts.py` gli avvisi, `dictation.py` la dettatura, `masks.py` e `uia.py` le maschere, `panels.py` i pannelli, `window.py` il browser, `registry.py` il cancello delle conferme, `tools/` gli strumenti, `web/` la finestra.
+`jarvis/brain.py` tiene la conversazione, `gemini.py`, `chatgpt.py` e `claude.py` i collegamenti, `speech.py` ascolto e voce locali, `wake.py` la parola di attivazione, `alerts.py` gli avvisi, `dictation.py` la dettatura, `masks.py`, `chats.py`, `keys.py` e `uia.py` le maschere, `panels.py` i pannelli, `window.py` il browser, `registry.py` il cancello delle conferme, `tools/` gli strumenti, `web/` la finestra.
 I test usano servizi finti: non consumano le chiavi. Se qualcosa non va, guarda `data/jarvis.log`.
 
 ## Licenza

@@ -377,6 +377,11 @@ def create_app(config: Config | None = None, token: str | None = None, port: int
             node = masks.nodes.get(str(msg.get("id")))
             if do == "search":
                 masks.search(text)
+            elif do == "send":
+                masks.send(text, str(msg.get("was")))
+                hub.loop.call_soon_threadsafe(hub.emit, {"type": "mask_sent"})
+            elif do == "latest":
+                masks.latest()
             elif do == "real":
                 masks.show_real()
                 return panels.close("app")
@@ -384,7 +389,7 @@ def create_app(config: Config | None = None, token: str | None = None, port: int
                 app, hwnd = masks.app, masks.hwnd
                 hub.loop.call_soon_threadsafe(hub.emit, {"type": "alert", "text": "Riavvio Spotify, un momento."})
                 restart_spotify(hwnd)
-                masks.open(app, tools.masks.await_window(app, set(), spotify=True))
+                masks.open(app, tools.masks.await_window(app, set(), exe="spotify.exe"))
             elif node is None:
                 raise ToolError("L'app è cambiata nel frattempo: riprova.")
             elif do == "write":

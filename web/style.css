@@ -152,6 +152,17 @@ main { --side: clamp(17.5rem, 24vw, 27rem); position: relative; display: grid; g
 main:has(.panel.big) :is(.instruments, .activity) { visibility: hidden; }
 .keypad .said { font-size: 1.25rem; }
 .said { overflow-wrap: anywhere; white-space: pre-wrap; }
+.chat { gap: .75rem; }
+.chat .rooms { max-height: 9rem; } .chat .talk { max-height: 20rem; }
+.rooms { min-height: 0; overflow: hidden auto; scrollbar-width: thin; display: grid; align-content: start; gap: .875rem; }
+.rooms .rows li { padding: .125rem 0; border: 0; } .rooms .new button.link { font-weight: 700; color: var(--glow); } .rooms .fine { color: var(--glow); }
+.room { min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); grid-auto-rows: auto; gap: .5rem; }
+.talk { overflow: hidden auto; scrollbar-width: thin; display: flex; flex-direction: column; gap: .5rem; padding: .5rem .75rem .5rem 0; border-block: 1px solid var(--line); }
+.talk > button { align-self: center; flex: none; } .talk article { max-width: 46rem; } .talk .who { margin-top: .5rem; color: var(--glow); }
+.talk .mine { align-self: flex-end; padding: .5rem .75rem; background: var(--panel); border-radius: .5rem; } .talk .mine .who { margin: 0; color: var(--you); }
+.chat .ask.lines { grid-template-columns: 1fr auto; } .chat textarea { min-height: 3.5rem; max-height: 9rem; resize: none; }
+.asks { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; padding: .75rem; border: 2px solid var(--alarm); border-radius: .5rem; }
+@container (min-width: 44rem) { .chat { height: 100%; grid-template: auto minmax(0, 1fr) / 15rem minmax(0, 1fr); } .chat .rooms, .chat .talk { max-height: none; } .chat .mask-top { grid-column: 1 / -1; } }
 @container (min-width: 44rem) { .now { grid-template-columns: 9rem minmax(0, 1fr); } .split { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); } }
 
 /* Avvisi e conferme: davanti a tutto, in basso al centro. */

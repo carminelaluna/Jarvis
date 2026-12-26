@@ -16,6 +16,8 @@ from urllib.parse import quote
 
 import psutil
 
+from . import keys
+from .chats import READERS
 from .registry import ToolError
 from .uia import Node, Uia, process_of
 
@@ -25,7 +27,7 @@ LEAVES = ("button", "link", "check", "radio", "tab", "combo", "field", "document
 # Qui si lavora sul contenuto, che una maschera non può rifare: si apre l'app vera.
 REAL_ONLY = re.compile(r"\b(word|excel|powerpoint|onenote|outlook|publisher|access|visual studio|code|cursor|photoshop|illustrator|premiere|"
                        r"after effects|blender|gimp|inkscape|paint|foto|photos|clipchamp|obs|vlc|edge|chrome|firefox|opera|brave|"
-                       r"terminale|terminal|powershell|prompt dei comandi|steam|epic games|claude)\b", re.I)
+                       r"terminale|terminal|powershell|prompt dei comandi|steam|epic games)\b", re.I)
 PRIVATE = re.compile(r"keepass|bitwarden|1password|lastpass|dashlane|nordpass|proton pass|credenziali|credential|sicurezza di windows|windows security|"
                      r"autenticator|authenticator|wallet|\bbanc[ao]|\bbank", re.I)
 # Le app con tasti a simbolo li descrivono a parole: qui tornano simboli.
@@ -45,6 +47,13 @@ _FRAME = re.compile(r"^(riduci a icona|minimize|minimizza)\b|^(sistema|system)$"
 _PLAY = re.compile(r"^(riproduci|play|metti in pausa|pausa|pause)\b", re.I)
 
 
+KNOWN = {"spotify.exe": "spotify", "discord.exe": "discord", "claude.exe": "claude"}
+
+
+def squeeze(text: str) -> str:
+    return "".join(text.replace("\ufeff", "").split())
+
+
 class Masks:
     """Una maschera alla volta. Ogni lettura e ogni azione passano dallo stesso lucchetto."""
 
@@ -52,6 +61,7 @@ class Masks:
         self.uia, self.player = uia or Uia(), player
         self.app, self.hwnd, self.kind = "", 0, ""
         self.nodes: dict[str, Node] = {}
+        self.talk: Node | None = None       # la conversazione aperta in Claude
         self.steady: set[str] = set()       # in Spotify, i comandi che funzionano anche da ridotto
         self.view: dict = {}
         self.places: dict[str, tuple] = {}
@@ -64,20 +74,22 @@ class Masks:
         with self._lock:
             self.release()
             self.app, self.hwnd = app, hwnd
-            self.kind = "spotify" if process_name(hwnd) == "spotify.exe" else "generica"
+            self.kind = KNOWN.get(process_name(hwnd), "generica")
             try:
-                end = time.monotonic() + (10 if self.kind == "spotify" else 4)
+                end = time.monotonic() + (4 if self.kind == "generica" else 10)
                 while True:     # l'app può essere appena partita: si aspetta che abbia disegnato qualcosa
                     tree = self._tree()
-                    enough = self._player(tree) is not None if self.kind == "spotify" else self._active(tree) >= 3
+                    enough = self._player(tree) is not None if self.kind == "spotify" else self._active(tree) >= 3 \
+                        if self.kind == "generica" else READERS[self.kind](self, tree) is not None
                     if enough or time.monotonic() > end:
                         break
                     time.sleep(.5)
-                if not enough and self.kind == "generica":
+                if not enough and self.kind != "spotify":
                     raise ToolError(f"{app} non lascia leggere i suoi comandi: resta aperta la finestra vera.")
                 self.places = {n.id: n.rect for n in tree.walk() if len(n.rect) == 4 and n.rect[2] > 0}
                 self._hide(self._active(tree))
-                return self.refresh()
+                self.refresh()
+                return self.latest()
             except ToolError:
                 self.forget()
                 raise
@@ -114,7 +126,7 @@ class Masks:
 
     def forget(self) -> None:
         self.app, self.hwnd, self.kind = "", 0, ""
-        self.nodes, self.view, self.places = {}, {}, {}
+        self.nodes, self.view, self.places, self.talk = {}, {}, {}, None
         self.agreed.clear()
 
     def _need(self) -> str:
@@ -142,7 +154,12 @@ class Masks:
             app = self._need()
             tree = self._tree()
             self.nodes = {}
-            body = self._spotify(tree) if self.kind == "spotify" else {"blocks": self._blocks(tree)}
+            if self.kind in READERS:
+                body = READERS[self.kind](self, tree)
+                if body is None:
+                    raise ToolError(f"In questa schermata di {app} non trovo le conversazioni: apri la finestra vera.")
+            else:
+                body = self._spotify(tree) if self.kind == "spotify" else {"blocks": self._blocks(tree)}
             self.view = {"app": app, "kind": self.kind, **body}
             return self.view
 
@@ -340,14 +357,14 @@ class Masks:
             if not node.enabled:
                 raise ToolError(f"«{node.name}» adesso è spento.")
             try:
-                if self.kind == "spotify" and node.id not in self.steady:
-                    before = self.view["sections"]
+                if self.kind != "generica" and node.id not in self.steady:
+                    before = self._page()
                     with unseen(self.hwnd):
                         user32.ShowWindow(wintypes.HWND(self.hwnd), 4)
                         time.sleep(.3)
                         self.uia.press(node)
                         end = time.monotonic() + 4
-                        while time.monotonic() < end and self.refresh()["sections"] == before:
+                        while time.monotonic() < end and self._page(self.refresh()) == before:
                             time.sleep(.3)
                         time.sleep(.5)
                         self.refresh()
@@ -357,6 +374,84 @@ class Masks:
                 raise ToolError(f"In {app} {e}: guarda di nuovo l'elenco.") from None
             except (TimeoutError, OSError):
                 raise ToolError(f"{app} non ha accettato il comando su «{node.name}».") from None
+
+    def at_end(self, go: bool = False) -> bool:
+        try:
+            return self.uia.scrolled(self.talk, go) >= 99
+        except (TimeoutError, OSError):
+            return True
+
+    def latest(self) -> dict:
+        """Porta la conversazione di Claude in fondo: mostra solo i messaggi vicini a dove si è."""
+        with self._lock:
+            if self.kind == "claude" and self.talk:
+                for _ in range(3):
+                    self.at_end(go=True)
+                    time.sleep(.3)
+                    if not self.refresh().get("newer"):
+                        break
+            return self.view
+
+    def _page(self, view: dict | None = None):
+        """Cosa cambia quando si passa a un'altra playlist o conversazione."""
+        v = view or self.view
+        return v["sections"] if self.kind == "spotify" else (v["title"], v["messages"][-3:])
+
+    def send(self, text: str, to: str) -> None:
+        """Scrive e invia un messaggio in Discord o Claude, solo se la conversazione è ancora quella indicata."""
+        with self._lock:
+            app, text = self._need(), text.replace("\r\n", "\n").strip()
+            if self.kind not in READERS:
+                raise ToolError("Posso inviare messaggi solo nelle maschere di Discord e Claude.")
+            if not text or len(text) > 1900 and self.kind == "discord":
+                raise ToolError("Il messaggio è vuoto o troppo lungo: Discord ne accetta circa 2000 caratteri.")
+            if text.startswith("/"):
+                raise ToolError("I comandi che iniziano con / si danno nella finestra vera.")
+            view = self.refresh()
+            if view["title"] != to:
+                raise ToolError(f"Adesso è aperta un'altra conversazione («{view['title']}»): non ho inviato niente.")
+            if view["asks"] or not view["entry"]:
+                raise ToolError(f"{app} adesso non accetta messaggi: guarda la finestra vera.")
+            box = self.nodes[view["entry"]["id"]]
+            h, back = wintypes.HWND(self.hwnd), user32.GetForegroundWindow()
+            sent = False
+            try:
+                with unseen(self.hwnd):
+                    self._front(h)
+                    if not self.uia.focus(box):
+                        raise ToolError(f"{app} non mi lascia scrivere.")
+                    keys.type_over(text, lambda: user32.GetForegroundWindow() == self.hwnd)
+                    end = time.monotonic() + 3
+                    while not (same := squeeze(self.uia.value(box)) == squeeze(text)) and time.monotonic() < end:
+                        time.sleep(.1)
+                    if not same or user32.GetForegroundWindow() != self.hwnd:
+                        raise ToolError(f"Il testo arrivato in {app} non è quello giusto: non l'ho inviato, controlla la bozza.")
+                    if self.refresh()["title"] != to or user32.GetForegroundWindow() != self.hwnd:
+                        raise ToolError(f"La conversazione è cambiata mentre scrivevo: non ho inviato, il testo è rimasto come bozza in {app}.")
+                    keys.press(keys.ENTER)
+                    end = time.monotonic() + 4
+                    while not sent and time.monotonic() < end:
+                        time.sleep(.15)
+                        sent = squeeze(self.uia.value(box)) != squeeze(text)
+            except (TimeoutError, OSError):
+                raise ToolError(f"{app} non risponde: controlla nella finestra vera se il messaggio è partito.") from None
+            finally:
+                user32.SetForegroundWindow(wintypes.HWND(back))
+            if sent:
+                self.latest()
+            else:
+                raise ToolError(f"{app} non ha inviato il messaggio: è rimasto come bozza.")
+
+    def _front(self, h) -> None:
+        user32.ShowWindow(h, 9)
+        keys.press(keys.NOTHING)    # Windows concede il primo piano solo a chi ha appena mandato un tasto
+        user32.SetForegroundWindow(h)
+        end = time.monotonic() + 1.5
+        while user32.GetForegroundWindow() != self.hwnd:
+            if time.monotonic() > end:
+                raise ToolError(f"Windows non mi lascia usare {self.app} adesso.")
+            time.sleep(.05)
+        time.sleep(.15)
 
     def write(self, node: Node, text: str) -> None:
         with self._lock:
@@ -390,6 +485,15 @@ class Masks:
                 if s["rows"]:
                     lines.append(f"[{s['title']}]")
                 lines += [f"{r['title']}{' - ' + r['sub'] if r['sub'] else ''} (suona: #{number.get(r['play'], '-')}, apri: #{number.get(r['open'], '-')})" for r in s["rows"][:12]]
+        elif v["kind"] in READERS:
+            lines.append(f"Conversazione aperta: {v['title']}")
+            if v["asks"]:
+                lines.append("Claude chiede un permesso: può rispondere solo la persona, nella finestra vera.")
+            if v["busy"]:
+                lines.append("Claude sta ancora lavorando.")
+            lines += [f"{m['who']}{' (' + m['when'] + ')' if m['when'] else ''}: {m['text'][:700]}" for m in v["messages"][-12:]]
+            for p in v["places"]:
+                lines.append(f"[{p['title'] or 'Comandi'}] " + " | ".join(f"#{number[r['id']]} {r['label']}{' (nuovi)' if r['new'] else ''}" for r in p["rows"][:25]))
         else:
             for b in v["blocks"]:
                 if b["title"]:

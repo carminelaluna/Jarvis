@@ -6,7 +6,7 @@ import os
 import re
 import time
 
-from ..masks import PRIVATE, REAL_ONLY, process_name, spotify_exe, spotify_processes, start_spotify
+from ..masks import KNOWN, PRIVATE, REAL_ONLY, process_name, spotify_exe, spotify_processes, start_spotify
 from ..registry import ToolError, tool
 from . import apps
 
@@ -19,7 +19,7 @@ DELICATE = re.compile(r"\b(invi\w*|sped\w*|elimin\w*|cancell\w*|rimuov\w*|svuot\
 # I pulsanti che si riconoscono come innocui: si va, si guarda, si torna. Tutto il resto aspetta un sì.
 HARMLESS = re.compile(r"^(apri|mostra|vai|torna|indietro|avanti|precedente|successiv\w+|home|inizio|cerca|trova|aggiorna|menu|altro|altre opzioni|espandi|comprimi|"
                       r"play|riproduci|pausa|metti in pausa|stop|avvia|ferma|zoom|visualizza|ordina|filtr\w+|navigazione|nuova scheda|annulla|"
-                      r"open|show|go|back|forward|previous|next|search|find|refresh|more|expand|collapse|pause|start|view|sort|filter|new tab|cancel)\b", re.I)
+                      r"nuov[oa]|new chat|new session|open|show|go|back|forward|previous|next|search|find|refresh|more|expand|collapse|pause|start|view|sort|filter|new tab|cancel)\b", re.I)
 CALM = re.compile(r"calcolatrice|calculator|calc", re.I)
 
 
@@ -27,13 +27,18 @@ def can_mask(app: str, app_id: str) -> bool:
     return not (app_id.startswith(("http://", "https://")) or REAL_ONLY.search(app) or PRIVATE.search(app))
 
 
-def await_window(app: str, before: set[int], spotify: bool = False, seconds: float = 14) -> int:
-    """La finestra dell'app appena avviata: per Spotify si guarda il programma, per le altre la prima finestra nuova."""
+def known(app: str) -> str:
+    """Il programma di un'app con una maschera sua, altrimenti niente."""
+    return next((exe for exe, kind in KNOWN.items() if app.lower().startswith(kind)), "")
+
+
+def await_window(app: str, before: set[int], exe: str = "", seconds: float = 14) -> int:
+    """La finestra dell'app appena avviata: per quelle conosciute si guarda il programma, per le altre la prima finestra nuova."""
     end = time.monotonic() + seconds
     while time.monotonic() < end:
         windows = apps.top_windows()
-        if spotify:
-            hits = [h for h in windows if process_name(h) == "spotify.exe"]
+        if exe:
+            hits = [h for h in windows if process_name(h) == exe]
         else:
             new = {h: t for h, t in windows.items() if h not in before}
             named = [h for h, t in new.items() if apps.normal(app) in apps.normal(t)]
@@ -46,14 +51,20 @@ def await_window(app: str, before: set[int], spotify: bool = False, seconds: flo
 
 def wear(ctx, app: str, app_id: str, before: set[int]) -> str:
     """Avvia l'app e le mette la maschera. Se non si può, resta la finestra vera."""
-    spotify = app.lower().startswith("spotify")
-    if not (spotify and any(process_name(h) == "spotify.exe" for h in before)):
-        if spotify and spotify_exe() and not spotify_processes():
+    exe = known(app)
+    if not (exe and any(process_name(h) == exe for h in before)):
+        if exe == "spotify.exe" and spotify_exe() and not spotify_processes():
             start_spotify()
         else:
             os.startfile(f"shell:AppsFolder\\{app_id}")
     try:
-        ctx.masks.open(app, await_window(app, before, spotify))
+        for last in (False, False, True):
+            try:
+                ctx.masks.open(app, await_window(app, before, exe))
+                break
+            except ToolError as e:      # Discord all'avvio mostra prima la finestrella degli aggiornamenti
+                if last or "è stata chiusa" not in str(e):
+                    raise
         ctx.panels.show("app", app, True)
     except ToolError as e:
         apps.dress(before)
@@ -67,9 +78,18 @@ def split(target: str) -> list[str]:
 
 
 def confirm_mask(ctx, action, target="", text=""):
-    if action not in ("press", "write"):
+    if action not in ("press", "write", "send"):
         return None
     masks = ctx.masks
+    if action == "send":
+        if not text.strip():
+            raise ToolError("Cosa devo scrivere?")
+        view = masks.refresh()
+        if "entry" not in view:
+            raise ToolError("Posso inviare messaggi solo nelle maschere di Discord e Claude.")
+        masks.agreed = {(action, target, text): view["title"]}
+        old = view["entry"] and view["entry"]["draft"]
+        return f"Inviare con {masks.app}, in «{view['title']}»:\n{text}" + (f"\n\nPrende il posto della bozza: {old}" if old else "")
     targets = split(target)
     if not targets:
         raise ToolError("Su quale elemento? Prima guarda l'elenco con read.")
@@ -94,10 +114,11 @@ def confirm_mask(ctx, action, target="", text=""):
 
 @tool("app_mask", "Maschera", "Legge e comanda l'app aperta nella maschera di Jarvis. read = testi e comandi con il loro numero; press = preme uno o più "
       "elementi, separati da punto e virgola; write = scrive in un campo; real = mostra la finestra vera; close = chiude la maschera. "
+      "Solo Discord e Claude: press apre una conversazione dal suo nome, send invia text in quella aperta, dopo la conferma. "
       "Solo Spotify: search = cerca; play = cerca text e avvia il primo risultato, senza text riprende la musica.",
-      {"action": {"type": "string", "enum": ["read", "press", "write", "search", "play", "real", "close"]},
+      {"action": {"type": "string", "enum": ["read", "press", "write", "send", "search", "play", "real", "close"]},
        "target": {"type": "string", "description": "Nome esatto dell'elemento, oppure #numero preso da read. Per più tasti: Sette; Più; Due; Uguale"},
-       "text": {"type": "string", "description": "Testo per write, parole per search e play"}},
+       "text": {"type": "string", "description": "Testo per write e send, parole per search e play"}},
       ["action"], confirm=confirm_mask, timeout=50)
 def app_mask(ctx, action, target="", text=""):
     masks = ctx.masks
@@ -111,6 +132,13 @@ def app_mask(ctx, action, target="", text=""):
         return f"Mostrata la finestra vera di {app}"
     if action == "close":
         return "Maschera chiusa, l'app resta nella barra di Windows" if ctx.panels.close("app") else "Non c'era nessuna maschera aperta"
+    if action == "send":
+        to = masks.agreed.pop((action, target, text), None)
+        if to is None:
+            raise ToolError("Manca la conferma della persona.")
+        masks.send(text, to)
+        ctx.panels.load("app")
+        return f"Inviato in «{to}»"
     if action == "read":
         masks.refresh()
     elif action in ("press", "write"):
