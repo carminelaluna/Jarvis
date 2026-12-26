@@ -49,15 +49,15 @@ export function instruments(m) {
   }
   before = { at: now, down: m.down, up: m.up };
 
-  const css = getComputedStyle(document.documentElement), amber = css.getPropertyValue('--amber'), blue = css.getPropertyValue('--you');
+  const css = getComputedStyle(document.documentElement), glow = css.getPropertyValue('--glow'), blue = css.getPropertyValue('--you');
   $('[data-trace=cpu] b').textContent = `${Math.round(m.cpu)}%`;
   $('[data-trace=ram] b').textContent = `${Math.round(m.ram)}%`;
-  draw('cpu', [{ values: history.cpu, color: amber, fill: true }], 100);
-  draw('ram', [{ values: history.ram, color: amber, fill: true }], 100);
+  draw('cpu', [{ values: history.cpu, color: glow, fill: true }], 100);
+  draw('ram', [{ values: history.ram, color: glow, fill: true }], 100);
   if (history.down.length) {
     const down = history.down.at(-1), up = history.up.at(-1);
     $('[data-trace=net] b').textContent = `↓ ${speed(down)}  ↑ ${speed(up)}`;
-    draw('net', [{ values: history.down, color: amber, fill: true }, { values: history.up, color: blue }],
+    draw('net', [{ values: history.down, color: glow, fill: true }, { values: history.up, color: blue }],
       Math.max(50_000, ...history.down, ...history.up));
   }
   $('#disk').textContent = `${Math.round(m.disk)}% pieno`;

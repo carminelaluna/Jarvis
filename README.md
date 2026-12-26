@@ -2,7 +2,7 @@
 
 Assistente vocale per Windows ispirato al J.A.R.V.I.S. di Iron Man. Lo chiami per nome, gli parli in italiano o in un'altra lingua, e agisce sul computer.
 
-![La finestra di Jarvis: una sfera ambrata al centro, gli strumenti a sinistra e le attività a destra](docs/schermata.png)
+![La finestra di Jarvis: anelli turchesi con il nome al centro, gli strumenti a sinistra e le attività a destra](docs/schermata.png)
 
 > Progetto amatoriale, non collegato a Marvel, Disney, Google, OpenAI o Anthropic.
 
@@ -45,7 +45,7 @@ Con Claude, Jarvis parla italiano, inglese, spagnolo, francese e portoghese.
 
 ## Leggere lo schermo
 
-Gli anelli mostrano dati veri. Dal centro: il nucleo segue la voce, i raggi sono le frequenze di chi parla, le tacche sono i secondi, gli archi esterni processore, memoria e batteria. Ambra è Jarvis, azzurro sei tu, rosso aspetta una tua conferma.
+Il cerchio al centro si gonfia con la voce. I blocchetti attorno sono dati veri: a sinistra il processore, in alto a destra la memoria, in basso la batteria. Le tacche segnano i secondi. Gli anelli esterni girano più in fretta quando Jarvis lavora. Turchese è Jarvis, blu sei tu, corallo aspetta una tua conferma.
 
 ## Attivazione a voce
 
