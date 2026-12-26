@@ -7,6 +7,7 @@ import pytest
 
 from conftest import *  # noqa: F401,F403
 import fake_chats as chats
+from jarvis import chats as chats_engine
 from jarvis import masks as engine
 from jarvis.masks import Masks
 from jarvis.registry import TOOLS, ToolError
@@ -266,3 +267,24 @@ async def test_i_permessi_di_claude_non_li_da_jarvis(chatting, rig):
     assert m.view["asks"] and "solo la persona" in m.describe()
     out = await asyncio.wait_for(ask(rig, action="press", target="Consenti una volta"), 3)
     assert not out["ok"] and not m.uia.done
+
+
+def test_i_messaggi_tengono_la_loro_struttura(chatting):
+    v = chatting("Claude", chats.claude()).view
+    blocks = v["messages"][1]["blocks"]
+    assert [b["t"] for b in blocks] == ["p", "li", "li", "li", "h", "tr", "tr", "tr", "act", "p", "code"]
+    assert blocks[9]["runs"] == [["", "Ho salvato il promemoria in "], ["code", "orto.txt"], ["", ", così lo ritrovi."]]
+    assert blocks[5]["runs"][1] == ["", "Mese"] and "aglio: 12 gennaio\nfave" in blocks[10]["runs"][0][1]
+
+
+def test_paragrafi_vicini_restano_uniti_e_lontani_si_dividono():
+    page = chats_engine.Page()
+    page.text("Prima riga.", (0, 0, 90, 20))
+    page.text("Continua qui.", (0, 21, 90, 20))
+    page.text("altro paragrafo", (0, 60, 90, 20))
+    assert len(page.done()) == 2
+
+
+def test_la_conversazione_aperta_e_segnata_nell_elenco(chatting):
+    v = chatting("Discord", chats.discord(chats.NIGHT)).view
+    assert [r["label"] for p in v["places"] for r in p["rows"] if r["on"]] == ["osservazioni"]

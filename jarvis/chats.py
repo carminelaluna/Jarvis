@@ -22,6 +22,9 @@ def _server(name: str) -> str:
     return re.sub(r"\s*,\s*(folder|cartella)\b[\s,]*$", "", name, flags=re.I).strip(" ,")[:80] or "Server"
 
 
+LABELS = {"mute": "Microfono muto", "disattiva microfono": "Microfono muto", "deafen": "Audio spento", "silenzia audio": "Audio spento"}
+
+
 def box(tree: Node) -> Node | None:
     """La casella in cui si scrive: l'ultimo campo di testo su più righe."""
     return next((n for n in reversed(list(tree.walk())) if n.role == "textbox" and n.kind in ("field", "document", "group") and n.editable), None)
@@ -36,30 +39,116 @@ def skip(node: Node, *roots: Node):
         yield from skip(c, *roots)
 
 
-def words(node: Node, out: list[str]) -> list[str]:
-    """Il testo leggibile di un messaggio, senza pulsanti e barre di azioni."""
-    for c in node.children:
-        if c.role in ("toolbar", "time"):
-            continue
-        if c.kind == "text" and not c.children:
-            out.append(c.name)
-        elif c.kind in ("image", "link") and c.name:
-            out.append(c.name if c.kind == "link" else f"[immagine: {c.name}]")
+class Page:
+    """Il contenuto di un messaggio in blocchi: paragrafi, titoli, elenchi, codice, tabelle, attività."""
+
+    def __init__(self):
+        self.blocks: list[dict] = []
+        self._low = None        # dove finisce l'ultimo testo, per capire quando comincia un altro paragrafo
+
+    def text(self, name: str, rect=(), style: str = "") -> None:
+        if not name:
+            return
+        top, low = (rect[1], rect[1] + rect[3]) if len(rect) == 4 and rect[3] > 0 else (None, None)
+        last = self.blocks[-1] if self.blocks else None
+        if last and last["t"] == "p" and not last.get("closed"):
+            before = last["runs"][-1][1]
+            if top is not None and self._low is not None:
+                fresh = top > self._low + 5 or top < self._low - 400
+            else:
+                fresh = before[-1:] in ".!?:" and name[:1].isupper()
+        else:
+            fresh = True
+        if fresh:
+            self.open("p")
+        self.run(name, style)
+        self._low = low
+
+    def open(self, kind: str) -> None:
+        if self.blocks:
+            self.blocks[-1]["closed"] = True
+        self.blocks.append({"t": kind, "runs": []})
+        self._low = None
+
+    def run(self, name: str, style: str = "") -> None:
+        runs = self.blocks[-1]["runs"]
+        if runs and runs[-1][1][-1:] not in " (\n«“" and name[0] not in " .,;:!?)»”\n":
+            if style:
+                runs[-1][1] += " "      # lo spazio sta fuori dal riquadro del codice
+            else:
+                name = " " + name
+        runs.append([style, name])
+
+    def inline(self, node: Node) -> None:
+        for c in node.children:
+            if c.kind == "text" and not c.children:
+                if c.name:
+                    self.run(c.name)
+            elif c.role == "code":
+                self.run(" ".join(x.name for x in c.walk() if x is not c and x.name) or c.name or " ", "code")
+            elif c.kind == "link" and c.name:
+                self.run(c.name, "link")
+            elif c.role == "list":
+                self.read(c)
+            elif c.kind != "button":
+                self.inline(c)
+
+    def read(self, node: Node) -> None:
+        for c in node.children:
+            self.take(c)
+
+    def take(self, c: Node) -> None:
+        if c.role in ("toolbar", "time", "separator") or "sr-only" in c.css:
+            return
+        if c.kind == "group" and c.name and len(c.all("button")) > 2:
+            return      # la barretta che Discord mostra passando sopra un messaggio
+        if "group/status" in c.css:
+            said = next((x.name for s in c.walk() if s.role == "status" for x in s.walk() if x.name), "") or next((x.name for x in c.walk() if x.name), "")
+            if said:
+                self.open("act")
+                self.run(said[:160])
+        elif c.role == "heading":
+            self.open("h")
+            self.run(c.name) if c.name else self.inline(c)
+        elif c.role == "listitem":
+            self.open("li")
+            self.inline(c)
+            if not self.blocks[-1]["runs"] and c.name:
+                self.run(c.name)
+        elif c.role == "row":
+            cells = [" ".join(x.name for x in cell.walk() if x.name and not x.children) or cell.name for cell in c.children]
+            if any(cells):
+                self.open("tr")
+                self.blocks[-1]["runs"] = [["", x.strip()] for x in cells]
+        elif c.role == "code":
+            inside = [x for x in c.walk() if x is not c and x.name and not x.children] or [c]
+            whole = "".join(x.name for x in inside)
+            if "\n" in whole or len(c.rect) == 4 and c.rect[3] > 34:
+                self.open("code")
+                self.blocks[-1]["runs"] = [["", whole.strip("\n")[:4000]]]
+            else:
+                self.text(whole, c.rect, "code")
+        elif c.kind == "text" and not c.children:
+            self.text(c.name, c.rect)
+        elif c.kind == "link" and c.name:
+            self.text(c.name, c.rect, "link")
+        elif c.kind == "image" and c.name:
+            small = len(c.rect) == 4 and 0 < c.rect[3] < 40
+            self.text(c.name if small else f"[immagine: {c.name}]", c.rect)
         elif c.kind != "button":
-            if c.role == "listitem":
-                out.append("\n• ")
-            words(c, out)
-    return out
+            self.read(c)
+
+    def done(self) -> list[dict]:
+        return [{"t": b["t"], "runs": b["runs"]} for b in self.blocks if any(r[1].strip() for r in b["runs"])]
 
 
-def join(parts: list[str]) -> str:
-    text = ""
-    for p in parts:
-        if not p:
-            continue
-        glue = "" if not text or text[-1] in "\n (" or p[0] in "\n.,;:!?)" else "\n" if text[-1] in ".!?:" and p[0].isupper() else " "
-        text += glue + p
-    return re.sub(r"\n{3,}", "\n\n", text).strip()
+def plain(blocks: list[dict]) -> str:
+    """Lo stesso messaggio come testo semplice, per il modello."""
+    lines = []
+    for b in blocks:
+        sep = " | " if b["t"] == "tr" else ""
+        lines.append({"li": "• ", "act": "[attività] "}.get(b["t"], "") + sep.join(r[1] for r in b["runs"]).strip())
+    return "\n".join(lines)
 
 
 def discord(mask, tree: Node) -> dict | None:
@@ -89,9 +178,12 @@ def discord(mask, tree: Node) -> dict | None:
             author = next((b.name for b in head.all("button") if b.name), "") or head.name
             who, when = author, (m[1] if (m := _TIME.search(head.name)) else "")
         body = [n for n in i.children] if not i.children or i.children[0].role != "article" else i.children[0].children
-        text = join(words(Node("group", "", "", children=[b for b in body if b is not head and b.kind != "button"]), []))
-        if text:
-            messages.append({"who": who, "mine": False, "when": when, "text": text[:3000]})
+        page = Page()
+        for b in body:
+            if b is not head:
+                page.take(b)
+        if blocks := page.done():
+            messages.append({"who": who, "mine": False, "when": when, "text": plain(blocks)[:3000], "blocks": blocks[:60]})
     document = next((d.name for d in tree.all("document") if d.name), "")
     title = " · ".join(p.strip() for p in document.split("|")[1:]) or document
     talk_keys = [n for n in skip(tree, *([talk] if talk else [])) if n.kind == "button" and n.on is not None and n.editable][:2]
@@ -114,33 +206,32 @@ def claude(mask, tree: Node) -> dict | None:
         elif n.kind == "button" and not rows and len(top) < 3 and len(n.name) < 20:
             top.append(n)
     messages, older = [], ""
-    parts: list[str] = []
+    page = Page()
 
     def start(mine: bool) -> None:
-        nonlocal parts
-        parts = []
-        messages.append({"who": "Tu" if mine else "Claude", "mine": mine, "when": "", "text": parts})
+        nonlocal page
+        page = Page()
+        messages.append({"who": "Tu" if mine else "Claude", "mine": mine, "when": "", "page": page})
 
     def read(node: Node) -> None:
-        nonlocal older, parts
+        nonlocal older
         for c in node.children:
             if c.role == "heading" and "sr-only" in c.css and ":" in c.name:
                 start(not _CLAUDE.match(c.name))
             elif c.kind == "button":
                 if "sr-only" in c.css and not messages and not older and feed:
                     older = mask._keep(c)
-            elif c.role == "toolbar":
-                continue
-            elif c.kind == "text" and not c.children:
-                parts.append(("\n" if c.role == "heading" else "") + c.name if messages else "")
-            else:
-                if c.role == "listitem" and messages:
-                    parts.append("\n• ")
+            elif c.role == "article":
                 read(c)
-                if c.role == "article" and messages and messages[-1]["mine"]:
+                if messages and messages[-1]["mine"]:
                     start(False)        # dopo un messaggio della persona parla Claude, anche senza intestazione
+            elif messages and (c.kind != "group" or "group/status" in c.css or not c.children):
+                page.take(c)
+            else:
+                read(c)
     read(feed or Node("group", "", "", children=[c for c in tree.children]))
-    messages = [m | {"text": text[-6000:]} for m in messages if (text := join(m["text"]))][-40:]
+    messages = [{**{k: v for k, v in m.items() if k != "page"}, "text": plain(blocks)[-6000:], "blocks": blocks[-120:]}
+                for m in messages if (blocks := m["page"].done())][-40:]
     outside = list(skip(tree, *[x for x in (feed, nav) if x]))
     title = next((d.name for d in reversed(tree.all("document")) if d.name), "Claude")
     modes = [n for n in outside if n.kind == "radio" and n.name][:4]
@@ -155,8 +246,14 @@ def claude(mask, tree: Node) -> dict | None:
 
 def pack(mask, title, places, messages, entry, keys) -> dict:
     mask.steady = {k.id for k in keys}
+    here = title.split(" · ")[0].lstrip("#@ ").casefold()
+    for p in places:
+        for r in p["rows"]:
+            label = r["label"].lstrip("#@ ").casefold()
+            # Claude mette lo stato accanto al titolo: «In corso, Titolo».
+            r["on"] = bool(here) and (label == here[:80] or len(here) > 7 and mask.kind == "claude" and here[:60] in label)
     return {"title": title[:120], "places": [p for p in places if p["rows"]], "messages": messages, "older": "", "newer": False, "busy": False, "asks": False,
-            "keys": [{"id": mask._keep(k), "label": k.name[:60], "on": k.on, "enabled": k.enabled} for k in keys],
+            "keys": [{"id": mask._keep(k), "label": LABELS.get(k.name.lower(), k.name.split(",")[0][:40]), "on": k.on, "enabled": k.enabled, "stop": bool(_STOP.match(k.name))} for k in keys],
             "entry": {"id": mask._keep(entry), "label": entry.name[:120], "draft": entry.value.strip("\n\ufeff ")} if entry else None}
 
 

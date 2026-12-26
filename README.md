@@ -72,7 +72,7 @@ Le notizie arrivano da ANSA, o dalla BBC se le chiedi in inglese.
 Quando apri un'app, Jarvis ne ridisegna comandi e testi nel suo stile. L'app vera lavora ridotta a icona, o dietro alle altre finestre se da ridotta si addormenta. «Mostra l'app vera» la riporta davanti.
 
 - **Spotify** ha una maschera sua: copertina, comandi, ricerca, libreria e playlist. Se era già aperto senza Jarvis, va riavviato una volta con il pulsante nella maschera. I nomi dei comandi sono riconosciuti in italiano e in inglese.
-- **Discord e Claude** hanno una maschera a due colonne: conversazioni a sinistra, messaggi e casella a destra. «Scrivi a questa chat: arrivo alle nove» parte solo dopo la tua conferma, e solo se la conversazione è ancora quella. Se scrivi tu nella casella, Invio spedisce subito. Per inviare, la finestra vera passa davanti per mezzo secondo, trasparente: in quel momento non scrivere altrove.
+- **Discord e Claude** hanno riquadri separati: server e conversazioni a sinistra, messaggi e casella a destra. Le risposte di Claude tengono titoli, elenchi, tabelle e codice. In una finestra stretta l'elenco si apre con «Elenco». «Scrivi a questa chat: arrivo alle nove» parte solo dopo la tua conferma, e solo se la conversazione è ancora quella. Se scrivi tu nella casella, Invio spedisce subito. Per inviare, la finestra vera passa davanti per mezzo secondo, trasparente: in quel momento non scrivere altrove.
 - **I permessi che Claude chiede** li leggi e li dai tu, nella sua finestra. Jarvis non può premerli.
 - **Le altre app** passano da una maschera generica, che legge l'app come fanno i lettori di schermo per non vedenti. Se un'app non espone i suoi comandi resta la finestra vera.
 - **Si aprono sempre come sono** Office, editor di codice, grafica e video, altri browser, terminali, Steam, gestori di password e app di banche.
@@ -80,6 +80,8 @@ Quando apri un'app, Jarvis ne ridisegna comandi e testi nel suo stile. L'app ver
 - Si spegne in Impostazioni. Per una volta sola: «apri la finestra vera di Spotify».
 
 ![La maschera di Discord, con persone inventate](docs/discord.png)
+
+![La maschera di Claude, con una conversazione inventata](docs/claude.png)
 
 ## Il browser
 

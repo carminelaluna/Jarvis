@@ -68,38 +68,110 @@ export function createMask({ el, button, bar, minutes, send }) {
     return el('div', { cls: 'mask keypad' }, top(d), el('div', { cls: 'split' }, el('div', {}, ...d.blocks.filter((b) => !aside(b)).map(block)), el('div', {}, ...d.blocks.filter(aside).map(block))));
   }
 
-  // Discord e Claude: conversazioni a sinistra, messaggi e casella a destra.
-  let talk = null, talkTitle = '', waiting = null;
+  // Discord e Claude: ogni zona ha il suo riquadro. Server, canali e conversazione; per Claude, elenco e conversazione.
+  let talk = null, talkTitle = '', waiting = null, listOpen = false;
+  const lists = new Map();
+  const TINTS = 6;
+  const tint = (name) => [...name].reduce((n, c) => (n * 31 + c.codePointAt(0)) >>> 0, 7) % TINTS;
+  const initials = (name) => (name.replace(/[^\p{L}\p{N} ]/gu, '').trim().split(/\s+/).slice(0, 2).map((w) => [...w][0] || '').join('') || '?').toUpperCase();
+  const badge = (name, cls) => el('span', { cls: `${cls} tint${name === 'Claude' ? 0 : tint(name)}`, 'aria-hidden': 'true' }, initials(name));
+
+  function runs(list) { return list.map(([style, text]) => style === 'code' ? el('code', {}, text) : style === 'link' ? el('span', { cls: 'to' }, text) : text); }
+  function content(blocks) {
+    const out = [];
+    for (const b of blocks) {
+      const last = out.at(-1);
+      if (b.t === 'li') { if (last?.tagName !== 'UL') out.push(el('ul', {})); out.at(-1).append(el('li', {}, ...runs(b.runs))); }
+      else if (b.t === 'tr') {
+        if (!last?.classList.contains('sheet')) out.push(el('div', { cls: 'sheet', tabIndex: 0 }, el('table', {})));
+        const table = out.at(-1).firstChild, cell = table.children.length ? 'td' : 'th';
+        table.append(el('tr', {}, ...b.runs.map((r) => el(cell, {}, r[1]))));
+      } else if (b.t === 'act') {
+        if (!last?.classList.contains('acts')) out.push(el('div', { cls: 'acts' }));
+        out.at(-1).append(el('p', {}, b.runs.map((r) => r[1]).join('')));
+      } else if (b.t === 'code') out.push(el('pre', { tabIndex: 0 }, b.runs[0][1]));
+      else out.push(el(b.t === 'h' ? 'h4' : 'p', {}, ...runs(b.runs)));
+    }
+    return out;
+  }
+
+  const clock = (when) => { const at = when.match(/^(.*?)[\s,]*(\d{1,2}[:.]\d{2}(?:\s?[AP]M)?)$/i); return at ? [at[1] || 'Oggi', at[2]] : ['', when]; };
+
+  // I messaggi di fila della stessa persona stanno nello stesso riquadro.
+  function turns(messages) {
+    const out = []; let who = null, day = '', card = null;
+    for (const m of messages) {
+      const [date, time] = clock(m.when);
+      if (m.when && date && date !== day) { day = date; who = null; out.push(el('p', { cls: 'day' }, el('span', {}, day))); }
+      if (m.who !== who || !card) {
+        who = m.who; card = el('div', { cls: 'said' });
+        out.push(el('article', { cls: m.mine ? 'mine' : '' }, who ? badge(who, 'face') : el('span'), el('div', { cls: 'turn' }, el('p', { cls: 'who' }, el('b', {}, who || 'Messaggio'), time ? el('span', { cls: 'fine' }, time) : null), card)));
+      }
+      card.append(el('div', { cls: 'one' }, ...content(m.blocks)));
+    }
+    return out;
+  }
+
   function chat(d) {
     const low = !talk?.isConnected || talkTitle !== d.title || talk.scrollHeight - talk.scrollTop - talk.clientHeight < 60, at = talk?.scrollTop || 0;
+    const sameTalk = talkTitle === d.title;
     talkTitle = d.title;
-    const place = (r) => {
-      const b = button(r.label, () => act('press', r.id), { cls: 'link', title: r.label });
-      if (r.on) b.setAttribute('aria-pressed', true);
-      return el('li', { cls: r.new ? 'new' : '' }, b, r.new ? el('span', { cls: 'fine' }, 'nuovi') : null);
+    const discord = d.kind === 'discord', stop = d.keys.find((k) => k.stop), keys = d.keys.filter((k) => !k.stop);
+    const press = (k) => { const b = button(k.label, () => act('press', k.id), { disabled: !k.enabled }); if (k.on !== null) b.setAttribute('aria-pressed', k.on); return b; };
+    const pane = (p, square) => {
+      const list = el('ul', { cls: 'places' }, ...p.rows.map((r) => {
+        const b = button('', () => { listOpen = false; act('press', r.id); }, { cls: `place${r.new ? ' new' : ''}`, title: r.label });
+        b.append(...[square ? badge(r.label, 'square') : null, el('span', {}, r.label), r.new ? el('i', { role: 'img', 'aria-label': 'nuovi messaggi' }) : null].filter(Boolean));
+        if (r.on) b.setAttribute('aria-current', 'true');
+        return el('li', {}, b);
+      }));
+      const key = `${d.kind}:${p.title}`;
+      list.onscroll = () => lists.set(key, list.scrollTop);
+      requestAnimationFrame(() => { list.scrollTop = lists.get(key) || 0; });
+      return list;
     };
+    const chips = keys.length ? el('div', { cls: 'chips pane-foot' }, ...keys.map(press)) : null;
+    const section = (title, cls, ...rest) => el('section', { cls: `pane ${cls}`, 'aria-label': title }, el('h3', {}, title), ...rest);
+    const named = d.places.filter((p) => p.title), tops = d.places.filter((p) => !p.title).flatMap((p) => p.rows);
+    const sides = discord
+      ? [...named].reverse().map((p, i, all) => section(p.title, all.length > 1 && i === 0 ? 'servers' : 'channels', pane(p, p.title === 'Server'), i === all.length - 1 ? chips : null))
+      : [section('Conversazioni', 'channels', keys.length ? el('div', { cls: 'chips modes' }, ...keys.map(press)) : null,
+        tops.length ? el('div', { cls: 'chips starts' }, ...tops.map((r) => button(r.label, () => act('press', r.id)))) : null,
+        ...named.flatMap((p) => [el('h4', {}, p.title), pane(p, false)]))];
+
     talk = el('div', { cls: 'talk', role: 'log', tabIndex: 0, 'aria-label': `Messaggi: ${d.title}` },
-      d.older ? button('Messaggi precedenti', () => act('press', d.older)) : null,
-      ...d.messages.map((m, i) => el('article', { cls: m.mine ? 'mine' : '' },
-        m.who !== d.messages[i - 1]?.who || m.when ? el('p', { cls: 'who' }, el('b', {}, m.who), m.when ? el('span', { cls: 'fine' }, ` ${m.when}`) : null) : null, el('p', { cls: 'said' }, m.text))),
-      d.messages.length ? null : el('p', { cls: 'fine' }, 'Scegli una conversazione.'));
-    if (d.newer) talk.append(button('Vai agli ultimi messaggi', () => { talkTitle = ''; act('latest'); }));
+      d.older ? button('Messaggi precedenti', () => act('press', d.older)) : null, ...turns(d.messages),
+      d.messages.length ? null : el('p', { cls: 'fine none' }, 'Scegli una conversazione dall’elenco.'),
+      d.newer ? button('Vai agli ultimi messaggi', () => { talkTitle = ''; act('latest'); }) : null);
     const view = talk;
     requestAnimationFrame(() => { view.scrollTop = low ? view.scrollHeight : at; });
+
     const key = `chat:${d.title}`;
     if (waiting && waiting.sent) { drafts.delete(waiting.key); waiting = null; }
     let form = null;
     if (d.entry && !d.asks) {
-      const busy = waiting?.key === key;
-      form = writer(key, d.entry.draft, { lines: true, rows: 2, disabled: busy, maxLength: 15000, placeholder: d.entry.label, 'aria-label': `Messaggio in ${d.title}` },
-        (text) => { if (!text.trim()) return; drafts.set(key, { text, was: '' }); waiting = { key }; act('send', '', text, d.title); form.querySelectorAll('textarea, button').forEach((x) => { x.disabled = true; }); }, busy ? 'Invio in corso' : 'Invia');
+      const busy = waiting?.key === key, room = d.title.split(' · ')[0];
+      form = writer(key, d.entry.draft, { lines: true, rows: 2, disabled: busy, maxLength: 15000, placeholder: discord ? `Scrivi in ${room}` : 'Scrivi a Claude', 'aria-label': `Messaggio in ${d.title}` },
+        (text) => {
+          if (!text.trim()) return;
+          drafts.set(key, { text, was: '' }); waiting = { key }; act('send', '', text, d.title);
+          form.querySelectorAll('textarea, button').forEach((x) => { x.disabled = true; }); form.querySelector('button').textContent = 'Invio in corso';
+        }, busy ? 'Invio in corso' : 'Invia');
       form.querySelector('button').disabled = busy;
       form.querySelector('textarea').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); } };
     }
-    const keys = d.keys.length ? el('div', { cls: 'chips' }, ...d.keys.map((k) => { const b = button(k.label, () => act('press', k.id), { disabled: !k.enabled }); if (k.on !== null) b.setAttribute('aria-pressed', k.on); return b; })) : null;
-    return el('div', { cls: 'mask chat' }, top(d), el('div', { cls: 'rooms' }, keys, ...d.places.map((p) => el('section', {}, p.title ? el('h3', {}, p.title) : null, el('ul', { cls: 'rows' }, ...p.rows.map(place))))),
-      el('div', { cls: 'room' }, el('h3', {}, d.title), talk, d.busy ? el('p', { cls: 'fine', role: 'status' }, 'Claude sta lavorando.') : null,
-        d.asks ? el('div', { cls: 'asks' }, el('p', {}, 'Claude ti chiede un permesso. Leggilo e rispondi nella sua finestra.'), button('Apri Claude', () => act('real'))) : null, form));
+    const [name, ...where] = d.title.split(' · ');
+    const root = el('div', { cls: `mask chat ${d.kind}${listOpen ? ' listing' : ''}` });
+    const toggle = button('Elenco', () => { listOpen = !listOpen; root.classList.toggle('listing', listOpen); toggle.setAttribute('aria-expanded', listOpen); }, { cls: 'quiet toggle' });
+    toggle.setAttribute('aria-expanded', listOpen);
+    root.append(...sides, el('section', { cls: 'pane room', 'aria-label': 'Conversazione' },
+      el('header', {}, el('div', { cls: 'whom' }, el('h3', { title: name }, name), where.length ? el('p', { cls: 'fine' }, where.join(' · ')) : null), toggle, button('Mostra l’app vera', () => act('real'))),
+      talk,
+      d.busy ? el('div', { cls: 'strip', role: 'status' }, el('p', {}, 'Claude sta lavorando.'), stop ? press(stop) : null) : null,
+      d.asks ? el('div', { cls: 'strip asks' }, el('p', {}, 'Claude ti chiede un permesso. Leggilo e rispondi nella sua finestra.'), button('Apri Claude', () => act('real'))) : null,
+      form));
+    if (!sameTalk) root.classList.add('fresh');
+    return root;
   }
   const draw = (d) => d.kind === 'spotify' ? spotify(d) : d.kind === 'generica' ? generic(d) : chat(d);
   draw.sent = (ok) => { if (!waiting) return; if (ok) waiting.sent = true; else waiting = null; };
