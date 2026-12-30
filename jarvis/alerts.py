@@ -38,7 +38,7 @@ class Alerts:
         self.quiet_until[name] = now + timedelta(hours=hours)
         return True
 
-    def check(self, now: datetime, t: dict, rain: str = "") -> list[tuple[str, str]]:
+    def check(self, now: datetime, t: dict, rain: str = "", greet: bool = True) -> list[tuple[str, str]]:
         """Nome e testo degli avvisi da dare adesso. t è la telemetria, rain l'ora in cui comincia a piovere."""
         found = []
         if t["battery"] is not None:
@@ -59,7 +59,7 @@ class Alerts:
                 found.append(("memoria", f"La memoria del computer è piena al {t['ram']:.0f}% da qualche minuto."))
         if rain and self._again_after("pioggia", 6, now):
             found.append(("pioggia", f"Pioggia prevista verso le {rain}."))
-        if 5 <= now.hour < 12 and self._once_a_day("buongiorno", now):
+        if greet and 5 <= now.hour < 12 and self._once_a_day("buongiorno", now):
             found.insert(0, ("buongiorno", "Buongiorno."))
         return found
 

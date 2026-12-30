@@ -277,7 +277,9 @@ const ABOUT = {
     privacy: 'La tua voce non esce dal computer: ad Anthropic va solo il testo.' },
 };
 function useSettings(m) { saved = m; hasKey = m.has_key; $('#city').value = m.city; $('#provider').value = m.provider; showProvider(); showPrefs(); }
-const PREFS = [['alerts', 'Avvisi spontanei e buongiorno'], ['duck', 'Abbassa musica e video mentre parliamo'], ['frames', 'Cornice turchese su tutte le finestre'],
+const PREFS = [['stay', 'Resta acceso a finestra chiusa', 'Jarvis va vicino all’orologio: tiene i promemoria e, se è attivo «Si attiva con Jarvis», ascolta il suo nome. L’audio resta sul computer finché non lo chiami.'],
+  ['autostart', 'Parti insieme a Windows', 'Si avvia in silenzio, solo con l’icona.'],
+  ['alerts', 'Avvisi spontanei e buongiorno'], ['duck', 'Abbassa musica e video mentre parliamo'], ['frames', 'Cornice turchese su tutte le finestre'],
   ['diary', 'Ricorda le conversazioni passate', 'Restano su questo computer. All’inizio di una nuova conversazione le ultime vanno al cervello che usi. Spegnendolo si cancellano.'],
   ['masks', 'Apri le app nella maschera di Jarvis', 'La finestra vera resta ridotta a icona. Vale per le app che lasciano leggere i propri comandi.'],
   ['clipboard', 'Cronologia dei testi copiati', 'Solo in memoria: sparisce chiudendo Jarvis.']];

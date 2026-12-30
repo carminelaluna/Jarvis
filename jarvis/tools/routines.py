@@ -9,10 +9,12 @@ from ..registry import TOOLS, ToolError, check_args, tool
 
 # Solo azioni innocue o annullabili. Quelle che chiedono conferma la chiedono anche dentro una routine.
 ALLOWED = ("open_app", "open_website", "open_file", "windows", "media", "volume", "brightness", "panel", "theme", "preference", "weather", "briefing")
-PREFERENCES = {"alerts": "JARVIS_ALERTS", "frames": "JARVIS_FRAMES", "diary": "JARVIS_DIARY", "duck": "JARVIS_DUCK", "clipboard": "JARVIS_CLIPBOARD", "masks": "JARVIS_MASKS"}
+PREFERENCES = {"alerts": "JARVIS_ALERTS", "frames": "JARVIS_FRAMES", "diary": "JARVIS_DIARY", "duck": "JARVIS_DUCK", "clipboard": "JARVIS_CLIPBOARD", "masks": "JARVIS_MASKS",
+               "stay": "JARVIS_STAY", "autostart": "JARVIS_AUTOSTART"}
 LABELS = {"alerts": "Avvisi spontanei", "frames": "Cornici su tutte le finestre", "diary": "Memoria delle conversazioni",
           "duck": "Musica più bassa mentre si parla", "clipboard": "Cronologia degli appunti",
-          "masks": "Maschera di Jarvis sulle app che apro"}
+          "masks": "Maschera di Jarvis sulle app che apro",
+          "stay": "Acceso anche a finestra chiusa", "autostart": "Avvio insieme a Windows"}
 
 
 def find(ctx, name: str) -> dict:

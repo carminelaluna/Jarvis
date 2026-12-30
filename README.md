@@ -14,7 +14,15 @@ Servono Windows 10 o 11, [Python 3.11 o 3.12](https://www.python.org/downloads/)
 2. Nella finestra che si apre scegli il cervello e incolla la sua chiave.
 3. Consenti il microfono, poi di' «Jarvis» seguito dalla richiesta. In alternativa premi «Parla con Jarvis» o Ctrl+Alt+J.
 
-Chiudendo la finestra, Jarvis si spegne dopo qualche secondo.
+Chiudendo la finestra, Jarvis resta acceso vicino all'orologio.
+
+## Sempre pronto
+
+- **L'icona** dice cosa fa il microfono: turchese aspetta «Jarvis», blu ti ascolta, grigia è spento o non disponibile. Un clic apre la finestra; il tasto destro ha «Ascolta la parola "Jarvis"» ed «Esci». Windows può nasconderla dietro la freccetta.
+- **A finestra chiusa** puoi chiamarlo: la finestra si riapre e la richiesta arriva intera. Promemoria e avvisi diventano notifiche, e si ripetono quando riapri.
+- **Promemoria ricorrenti:** «ogni lunedì alle 9 ricordami la spazzatura». Anche ogni giorno, dal lunedì al venerdì, ogni mese.
+- **In Impostazioni:** «Parti insieme a Windows», spento finché non lo accendi, e «Resta acceso a finestra chiusa». Spegnendo quest'ultimo, Jarvis si chiude con la finestra.
+- Dopo un aggiornamento scegli «Esci» dall'icona e riapri: chiudere la finestra non basta.
 
 ## Scegliere il cervello
 
@@ -103,14 +111,14 @@ Il cerchio al centro si gonfia con la voce. I blocchetti attorno sono dati veri:
 
 ## Attivazione a voce
 
-- Vale mentre la finestra è aperta, anche ridotta a icona. Si spegne con l'interruttore in alto.
+- Vale anche a finestra chiusa. Si spegne con l'interruttore in alto o dall'icona vicino all'orologio.
 - Va detto all'italiana, «giàrvis». Una pronuncia inglese marcata non viene riconosciuta, e con molto rumore può mancare.
 - Dopo 30 secondi di silenzio la conversazione si chiude e torna in attesa.
 - Usa [Vosk](https://alphacephei.com/vosk/) con il modello italiano piccolo (licenza Apache 2.0).
 
 ## Privacy e costi
 
-- In attesa della parola «Jarvis» il microfono è aperto, ma l'audio resta sul computer e non viene salvato.
+- In attesa della parola «Jarvis» il microfono è aperto, anche a finestra chiusa, ma l'audio resta sul computer e non viene salvato.
 - Al servizio scelto vanno: la voce durante una conversazione, più 1,6 secondi prima della parola «Jarvis» (con Claude solo il testo di ciò che dici), i ricordi salvati, i risultati degli strumenti, lo schermo solo su richiesta.
 - Le conversazioni passate restano in `data/conversations.json`, al massimo quindici. All'inizio di una nuova, le ultime vanno allo stesso servizio con cui le hai avute. Spegnendo «Ricorda le conversazioni passate» si cancellano.
 - La dettatura gira sul computer con Parakeet: la prima volta scarica circa 660 MB. L'audio non esce.
@@ -127,7 +135,7 @@ Il cerchio al centro si gonfia con la voce. I blocchetti attorno sono dati veri:
 
 ## Impostazioni in `.env`
 
-- Comuni: `JARVIS_PROVIDER` (`gemini`, `chatgpt`, `claude`), `JARVIS_CITY`, `JARVIS_STYLE`; con 1 o 0: `JARVIS_WEB_SEARCH`, `JARVIS_WAKE`, `JARVIS_ALERTS`, `JARVIS_FRAMES`, `JARVIS_DIARY`, `JARVIS_DUCK`, `JARVIS_MASKS`, `JARVIS_CLIPBOARD`.
+- Comuni: `JARVIS_PROVIDER` (`gemini`, `chatgpt`, `claude`), `JARVIS_CITY`, `JARVIS_STYLE`; con 1 o 0: `JARVIS_WEB_SEARCH`, `JARVIS_WAKE`, `JARVIS_ALERTS`, `JARVIS_FRAMES`, `JARVIS_DIARY`, `JARVIS_DUCK`, `JARVIS_MASKS`, `JARVIS_CLIPBOARD`, `JARVIS_STAY`. L'avvio con Windows si cambia solo dalle Impostazioni.
 - Gemini: `GEMINI_API_KEY`, `JARVIS_VOICE`, `JARVIS_MODEL`, `JARVIS_VISION_MODEL`.
 - ChatGPT: `OPENAI_API_KEY`, `JARVIS_OPENAI_VOICE`, `JARVIS_OPENAI_MODEL`, `JARVIS_OPENAI_TEXT_MODEL` (schermo e ricerca).
 - Claude: `ANTHROPIC_API_KEY`, `JARVIS_CLAUDE_MODEL`.
@@ -139,7 +147,7 @@ Il cerchio al centro si gonfia con la voce. I blocchetti attorno sono dati veri:
 .venv\Scripts\python -m pytest -q
 ```
 
-`jarvis/brain.py` tiene la conversazione, `gemini.py`, `chatgpt.py` e `claude.py` i collegamenti, `speech.py` ascolto e voce locali, `wake.py` la parola di attivazione, `alerts.py` gli avvisi, `dictation.py` la dettatura, `masks.py`, `chats.py`, `keys.py` e `uia.py` le maschere, `panels.py` i pannelli, `window.py` il browser, `registry.py` il cancello delle conferme, `tools/` gli strumenti, `web/` la finestra.
+`jarvis/brain.py` tiene la conversazione, `gemini.py`, `chatgpt.py` e `claude.py` i collegamenti, `speech.py` ascolto e voce locali, `wake.py` la parola di attivazione, `tray.py` l'icona, `away.py` ed `ears.py` la vita a finestra chiusa, `alerts.py` gli avvisi, `dictation.py` la dettatura, `masks.py`, `chats.py`, `keys.py` e `uia.py` le maschere, `panels.py` i pannelli, `window.py` il browser, `registry.py` il cancello delle conferme, `tools/` gli strumenti, `web/` la finestra.
 I test usano servizi finti: non consumano le chiavi. Se qualcosa non va, guarda `data/jarvis.log`.
 
 ## Licenza

@@ -75,7 +75,7 @@ class Brain:
         self._wake = asyncio.Event()
         self._new = asyncio.Event()
         self._texts: deque[str] = deque()
-        self._audio: deque[bytes | None] = deque(maxlen=150)  # 6 secondi: copre il collegamento, oltre è audio vecchio
+        self._audio: deque[bytes | None] = deque(maxlen=1000)  # 40 secondi: copre l'apertura della finestra e il collegamento
         self._handle: str | None = None
         self._handle_at = 0.0
         self._said: deque[list[str]] = deque(maxlen=30)     # ultime battute, per chi non conserva la conversazione

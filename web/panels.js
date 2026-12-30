@@ -33,6 +33,7 @@ const minutes = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padSt
 const places = JSON.parse(localStorage.getItem('places') || '{}');
 const keepPlaces = () => localStorage.setItem('places', JSON.stringify(places));
 
+const EVERY = { day: ', ogni giorno', weekdays: ', dal lunedì al venerdì', week: ', ogni settimana', month: ', ogni mese' };
 export function createPanels(send, changed) {
   const deck = document.querySelector('#deck'), [left, right] = deck.children, open = new Map();
   const calm = matchMedia('(prefers-reduced-motion: reduce)'), narrow = matchMedia('(max-width: 1040px)');
@@ -54,7 +55,7 @@ export function createPanels(send, changed) {
   };
   const DRAW = {
     app: createMask({ el, button, bar, minutes, send }),
-    agenda: (d) => el('div', { cls: 'stack' }, list(d.items, (r) => [el('span', { cls: 'main' }, r.text), el('span', { cls: 'fine' }, `${day(r.at)}, ${time(r.at)}`),
+    agenda: (d) => el('div', { cls: 'stack' }, list(d.items, (r) => [el('span', { cls: 'main' }, r.text), el('span', { cls: 'fine' }, `${day(r.at)}, ${time(r.at)}${EVERY[r.every] || ''}`),
       button('Togli', () => use('reminder', { action: 'cancel', id: r.id }), { 'aria-label': `Togli ${r.text}` })], 'Nessun promemoria. Di’ «ricordami di…» oppure «timer di dieci minuti».'),
       d.watching.length ? el('div', {}, el('p', { cls: 'fine' }, 'Ti avviso'), list(d.watching, (w) => [el('span', { cls: 'main' }, w.label),
         button('Smetti', () => use('watch', { action: 'cancel', id: w.id }), { 'aria-label': `Non avvisarmi ${w.label}` })])) : null),

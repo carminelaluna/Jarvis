@@ -1,4 +1,4 @@
-"""Avvio: accende il server locale e apre la finestra."""
+"""Avvio: accende il server locale, mette l'icona vicino all'orologio e apre la finestra."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import logging
 import os
 import socket
 import subprocess
+import sys
 import threading
 from ctypes import wintypes
 from logging.handlers import RotatingFileHandler
@@ -16,14 +17,29 @@ from pathlib import Path
 import uvicorn
 
 from .config import DATA, PORT
+from .ears import Microphone
+from .masks import process_name
 from .server import create_app
+from .tools.apps import top_windows
+from .tray import Tray, wake_running
 
 
 def alert(text: str) -> None:
     ctypes.windll.user32.MessageBoxW(None, text, "Jarvis", 0x40)
 
 
+def window() -> int:
+    """La finestra di Jarvis, se è aperta."""
+    return next((h for h, title in top_windows().items() if title == "Jarvis" and process_name(h) == "msedge.exe"), 0)
+
+
 def open_window(url: str) -> None:
+    if hwnd := window():
+        user32 = ctypes.WinDLL("user32")
+        if user32.IsIconic(wintypes.HWND(hwnd)):
+            user32.ShowWindow(wintypes.HWND(hwnd), 9)
+        user32.SetForegroundWindow(wintypes.HWND(hwnd))
+        return
     for base in ("ProgramFiles(x86)", "ProgramFiles"):
         edge = Path(os.environ.get(base, "")) / "Microsoft/Edge/Application/msedge.exe"
         if edge.exists():
@@ -33,19 +49,6 @@ def open_window(url: str) -> None:
                               "--disable-backgrounding-occluded-windows"])
             return
     os.startfile(url)
-
-
-def hotkey(toggle, dictate) -> None:
-    """Ctrl+Alt+J accende e spegne il microfono da qualunque programma, Ctrl+Alt+D la dettatura."""
-    user32 = ctypes.windll.user32
-    if not user32.RegisterHotKey(None, 1, 0x4003, ord("J")):
-        logging.warning("Ctrl+Alt+J è già usato da un altro programma")
-    if not user32.RegisterHotKey(None, 2, 0x4003, ord("D")):
-        logging.warning("Ctrl+Alt+D è già usato da un altro programma")
-    msg = wintypes.MSG()
-    while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
-        if msg.message == 0x0312:
-            (toggle if msg.wParam == 1 else dictate)()
 
 
 def main() -> None:
@@ -60,28 +63,34 @@ def main() -> None:
     try:
         sock.bind(("127.0.0.1", PORT))
     except OSError:
-        alert(f"Jarvis è già aperto, oppure un altro programma usa la porta {PORT}.")
+        if not wake_running():
+            alert(f"Jarvis è già aperto, oppure un altro programma usa la porta {PORT}.")
         return
 
     def stop():
         server.should_exit = True
 
-    app = create_app(on_empty=stop)
-    server = uvicorn.Server(uvicorn.Config(app, log_config=None, access_log=False, ws_max_size=2**20))
+    def quit_all():
+        if hwnd := window():
+            ctypes.WinDLL("user32").PostMessageW(wintypes.HWND(hwnd), 0x10, 0, 0)
+        stop()
 
-    def toggle():
-        app.state.hub.emit({"type": "hotkey"})
+    def later(name):        # le azioni dell'icona arrivano da un altro filo
+        return lambda: loop.call_soon_threadsafe(actions[name])
 
+    loop = asyncio.new_event_loop()
+    tray = Tray(DATA, {name: later(name) for name in ("open", "wake", "quit", "talk", "dictate")}, lambda: open_window(url))
+    app = create_app(on_empty=stop, shell=tray, microphone=Microphone)
     url = f"http://127.0.0.1:{PORT}/?t={app.state.token}"
-    threading.Timer(1, open_window, [url]).start()
-
-    async def serve():
-        loop = asyncio.get_running_loop()
-        threading.Thread(target=hotkey, args=[lambda: loop.call_soon_threadsafe(toggle),
-                                                       lambda: loop.call_soon_threadsafe(app.state.dictate)], daemon=True).start()
-        await server.serve(sockets=[sock])
-
-    asyncio.run(serve())
+    actions = {"open": tray.open, "wake": app.state.toggle_wake, "quit": quit_all, "talk": app.state.away.talk, "dictate": app.state.dictate}
+    server = uvicorn.Server(uvicorn.Config(app, log_config=None, access_log=False, ws_max_size=2**20))
+    if "--nascosto" not in sys.argv or not app.state.away.stays:
+        threading.Timer(1, tray.open).start()
+    try:
+        asyncio.set_event_loop(loop)
+        loop.run_until_complete(server.serve(sockets=[sock]))
+    finally:
+        tray.remove()
 
 
 if __name__ == "__main__":

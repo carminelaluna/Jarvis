@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from calendar import monthrange
 from datetime import datetime, timedelta
 
 import httpx
@@ -88,17 +89,35 @@ def rain_soon(city: str) -> str:
                  if (p or 0) >= 60 and (mm or 0) >= .2), "")
 
 
-@tool("reminder", "Promemoria", "Timer e promemoria: li crea, elenca o cancella. Suonano solo se Jarvis è aperto; "
-      "quelli scaduti da chiuso vengono annunciati alla riapertura.",
+EVERY = {"day": "ogni giorno", "weekdays": "dal lunedì al venerdì", "week": "ogni settimana", "month": "ogni mese"}
+
+
+def repeat(item: dict, now: datetime) -> str:
+    """La prossima volta dopo adesso. Il 31 nei mesi corti diventa l'ultimo giorno, poi torna 31."""
+    when = datetime.fromisoformat(item["at"])
+    while when <= now:
+        if item["every"] == "month":
+            year, month = (when.year + 1, 1) if when.month == 12 else (when.year, when.month + 1)
+            when = when.replace(year=year, month=month, day=min(item["day"], monthrange(year, month)[1]))
+        else:
+            when += timedelta(days=7 if item["every"] == "week" else 1)
+            while item["every"] == "weekdays" and when.weekday() > 4:
+                when += timedelta(days=1)
+    return when.isoformat(timespec="seconds")
+
+
+@tool("reminder", "Promemoria", "Timer e promemoria, anche ricorrenti: li crea, elenca o cancella. A finestra chiusa arrivano come notifica; "
+      "se Jarvis è spento vengono annunciati alla riaccensione. Per più giorni della settimana creane uno per giorno.",
       {"action": {"type": "string", "enum": ["add", "list", "cancel"]},
        "text": {"type": "string", "description": "Cosa ricordare"},
        "minutes": {"type": "number", "description": "Fra quanti minuti"},
        "at": {"type": "string", "description": "Oppure data e ora locale ISO, es. 2026-05-01T09:30"},
+       "every": {"type": "string", "enum": list(EVERY), "description": "Se si ripete; at è la prima volta"},
        "id": {"type": "integer", "description": "Numero da cancellare"}}, ["action"])
-def reminder(ctx, action, text="", minutes=None, at="", id=None):
+def reminder(ctx, action, text="", minutes=None, at="", every="", id=None):
     if action == "list":
         items = sorted(ctx.reminders.all(), key=lambda r: r["at"])
-        return "\n".join(f"n. {r['id']}: {r['text']}, {spoken(datetime.fromisoformat(r['at']))}"
+        return "\n".join(f"n. {r['id']}: {r['text']}, {spoken(datetime.fromisoformat(r['at']))}" + (f", {EVERY[r['every']]}" if r.get("every") else "")
                          for r in items) or "Nessun promemoria."
     if action == "cancel":
         gone = ctx.reminders.remove(id) if id is not None else None
@@ -113,14 +132,17 @@ def reminder(ctx, action, text="", minutes=None, at="", id=None):
         raise ToolError("Serve quando: minuti, oppure data e ora.") from None
     if when < datetime.now() - timedelta(seconds=5):
         raise ToolError(f"{spoken(when)} è già passato.")
-    item = ctx.reminders.add({"text": text or "Timer finito", "at": when.isoformat(timespec="seconds")})
-    return f"Promemoria n. {item['id']} per {spoken(when)}: {item['text']}"
+    if every == "weekdays" and when.weekday() > 4:
+        when += timedelta(days=7 - when.weekday())
+    item = ctx.reminders.add({"text": text or "Timer finito", "at": when.isoformat(timespec="seconds"),
+                              **({"every": every, "day": when.day} if every else {})})
+    return f"Promemoria n. {item['id']} per {spoken(when)}{', poi ' + EVERY[every] if every else ''}: {item['text']}"
 
 
 def due(reminders, when: datetime) -> list[dict]:
-    """Toglie e restituisce i promemoria arrivati all'ora."""
+    """Restituisce i promemoria arrivati all'ora. Quelli che si ripetono passano alla prossima volta, gli altri si tolgono."""
     ready = [r for r in reminders.all() if datetime.fromisoformat(r["at"]) <= when]
-    return [r for r in ready if reminders.remove(r["id"])]
+    return [r for r in ready if (reminders.update(r["id"], at=repeat(r, when)) if r.get("every") else reminders.remove(r["id"]))]
 
 
 @tool("memory", "Memoria", "Ricorda in modo permanente un fatto sulla persona, li elenca o ne dimentica uno. "

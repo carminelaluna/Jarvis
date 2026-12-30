@@ -9,12 +9,14 @@ import secrets
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime
+from typing import Callable
 
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response
 
-from . import tools  # noqa: F401
+from . import autostart, tools  # noqa: F401
 from .alerts import Alerts, may_speak
+from .away import Away
 from .brain import Brain
 from .clips import Clips
 from .config import DATA, PORT, WEB, Config
@@ -49,6 +51,7 @@ class Hub:
         self.state: dict[str, dict] = {}
         self.loop: asyncio.AbstractEventLoop | None = None
         self.confirms: dict[str, dict] = {}
+        self.unseen: Callable[[dict], None] = lambda event: None      # cosa fare di un messaggio se non c'è nessuna finestra
 
     def emit(self, event: dict) -> None:
         if event["type"] in ("status", "mic", "wake_word", "weather", "dictation"):
@@ -62,6 +65,8 @@ class Hub:
         elif event["type"] == "confirm_closed":
             self.confirms.pop(event["id"], None)
         self._put(json.dumps(event, ensure_ascii=False))
+        if not self.clients:
+            self.unseen(event)
 
     def _put(self, item) -> None:
         for queue in self.clients:
@@ -69,7 +74,8 @@ class Hub:
 
 
 def create_app(config: Config | None = None, token: str | None = None, port: int = PORT,
-               connect=None, data=DATA, on_empty=None, listener=WakeListener) -> FastAPI:
+               connect=None, data=DATA, on_empty=None, listener=WakeListener,
+               shell=None, microphone=None) -> FastAPI:
     config = config or Config()
     token = token or secrets.token_urlsafe(32)
     hosts = {f"127.0.0.1:{port}"}
@@ -101,6 +107,9 @@ def create_app(config: Config | None = None, token: str | None = None, port: int
             brain.set_mic(False)
             wake.reset()
         dictation.set(on)
+        away.tick()
+        if on and not hub.clients and away.stays:
+            shell.notify("Dettatura", "Parla: scrivo nel programma aperto. Per finire di' «fine dettatura».")
     ctx.dictate = lambda on: hub.loop.call_soon_threadsafe(dictate, on)
 
     def restyle(style: str) -> None:
@@ -115,6 +124,12 @@ def create_app(config: Config | None = None, token: str | None = None, port: int
     ctx.call = call_tool
 
     def prefer(name: str, on: bool) -> None:
+        if name == "autostart":
+            try:
+                autostart.set(on)
+            except OSError as e:
+                hub.emit({"type": "error", "text": f"Windows non mi lascia cambiare l'avvio automatico: {e}"})
+                return
         config.save(**{PREFERENCES[name]: "1" if on else "0"})
         if name == "frames":
             keeper.set(on)
@@ -137,6 +152,10 @@ def create_app(config: Config | None = None, token: str | None = None, port: int
         if not brain.wake_word or brain.mic or dictation.on:
             return
         heard = wake.recent()
+        if not hub.clients:
+            if away.stays:
+                away.call(heard)
+            return
         hub.emit({"type": "woken"})
         brain.set_mic(True)
         for pcm in heard:
@@ -150,6 +169,8 @@ def create_app(config: Config | None = None, token: str | None = None, port: int
         return lambda *args: hub.loop.call_soon_threadsafe(fn, *args)
 
     wake = listener(on_loop(woken), on_loop(wake_failed))
+    away = Away(config, hub, brain, wake, dictation, shell, microphone)
+    hub.unseen = away.tell
 
     async def clock():
         empty_since, opened = time.monotonic(), False
@@ -157,16 +178,17 @@ def create_app(config: Config | None = None, token: str | None = None, port: int
             await asyncio.sleep(1)
             try:
                 runner.expire()
-                # Senza una finestra aperta il promemoria resta in attesa, invece di suonare a vuoto.
-                for item in due(reminders, datetime.now()) if hub.clients else []:
+                away.tick()
+                # Se nessuno può vederlo il promemoria resta in attesa, invece di suonare a vuoto.
+                for item in due(reminders, datetime.now()) if hub.clients or away.stays else []:
                     hub.emit({"type": "reminder", "text": item["text"]})
-                    if config.has_key:
+                    if config.has_key and hub.clients:
                         brain.say(f"[SISTEMA] È l'ora di questo promemoria ({item['at']}), avvisa la persona: {item['text']}")
                 if hub.clients:
                     coming = min(reminders.all(), key=lambda r: r["at"], default=None)
                     hub.emit({"type": "telemetry", **telemetry(), "reminder": coming, "theme": theme.BACKUP.exists()})
                     empty_since, opened = time.monotonic(), True
-                elif on_empty and time.monotonic() - empty_since > (6 if opened else 90):
+                elif on_empty and not away.stays and time.monotonic() - empty_since > (6 if opened else 90):
                     on_empty()
             except Exception:
                 log.exception("Controllo periodico")
@@ -199,7 +221,7 @@ def create_app(config: Config | None = None, token: str | None = None, port: int
         while True:
             await asyncio.sleep(5 if turn == 0 else 60)
             turn += 1
-            if config["JARVIS_ALERTS"] != "1" or not hub.clients:
+            if config["JARVIS_ALERTS"] != "1" or not (hub.clients or away.stays):
                 continue
             try:
                 if turn % 20 == 1:
@@ -208,9 +230,9 @@ def create_app(config: Config | None = None, token: str | None = None, port: int
                         rain = await asyncio.to_thread(rain_soon, city) if city else ""
                     except ToolError:
                         rain = ""
-                for name, text in alerts.check(datetime.now(), telemetry(), rain):
+                for name, text in alerts.check(datetime.now(), telemetry(), rain, bool(hub.clients)):
                     hub.emit({"type": "alert", "text": text})
-                    if not config.has_key or not may_speak(datetime.now()):
+                    if not config.has_key or not hub.clients or not may_speak(datetime.now()):
                         continue
                     for _ in range(12):
                         if not brain.talking:
@@ -229,12 +251,12 @@ def create_app(config: Config | None = None, token: str | None = None, port: int
         """Le cose da tenere d'occhio, un'occhiata ogni sei secondi."""
         while True:
             await asyncio.sleep(6)
-            for w in list(ctx.watches) if hub.clients else []:
+            for w in list(ctx.watches) if hub.clients or away.stays else []:
                 try:
                     if (text := await asyncio.to_thread(ready, w)) and w in ctx.watches:
                         ctx.watches.remove(w)
                         hub.emit({"type": "alert", "text": text})
-                        if config.has_key and may_speak(datetime.now()):
+                        if config.has_key and hub.clients and may_speak(datetime.now()):
                             brain.say(f"[SISTEMA] È successo quello che la persona aspettava, diglielo in una frase: {text}")
                 except Exception:
                     log.exception("Controllo di %s", w["label"])
@@ -262,7 +284,14 @@ def create_app(config: Config | None = None, token: str | None = None, port: int
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.token, app.state.brain, app.state.hub, app.state.runner = token, brain, hub, runner
-    app.state.dictate = app_state["dictate"]
+    app.state.dictate, app.state.away = app_state["dictate"], away
+
+    def toggle_wake() -> None:
+        on = not brain.wake_word
+        config.save(JARVIS_WAKE="1" if on else "0")
+        set_wake(on)
+        away.tick()
+    app.state.toggle_wake = toggle_wake
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
@@ -327,6 +356,7 @@ def create_app(config: Config | None = None, token: str | None = None, port: int
         for event in [public_settings(), *hub.state.values(), *hub.confirms.values()]:
             queue.put_nowait(json.dumps(event, ensure_ascii=False))
         hub.clients.add(queue)
+        away.joined()
 
         async def push():
             while True:
@@ -340,6 +370,7 @@ def create_app(config: Config | None = None, token: str | None = None, port: int
                 if frame["type"] == "websocket.disconnect":
                     break
                 if frame.get("bytes"):
+                    away.window_heard()
                     if dictation.on:
                         dictation.feed(frame["bytes"])
                     elif brain.mic:
@@ -356,6 +387,7 @@ def create_app(config: Config | None = None, token: str | None = None, port: int
             if not hub.clients:
                 brain.set_mic(False)
                 dictation.set(False)
+                away.left()
 
     background: set[asyncio.Task] = set()
 

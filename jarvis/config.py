@@ -35,6 +35,8 @@ DEFAULTS = {
     "JARVIS_DUCK": "1",
     "JARVIS_CLIPBOARD": "0",
     "JARVIS_MASKS": "1",
+    "JARVIS_STAY": "1",
+    "JARVIS_AUTOSTART": "0",
     "JARVIS_STYLE": "maggiordomo",
 }
 
